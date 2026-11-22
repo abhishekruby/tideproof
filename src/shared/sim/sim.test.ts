@@ -191,3 +191,42 @@ void test('server re-sim stays inside the 3 s budget', () => {
 void test('the beach has the expected size', () => {
   assert.equal(N, 84 * 64);
 });
+
+// QA-001: a fractional or NaN input must never buy sand for free
+void test('bad tool input spends nothing and never poisons the budget', () => {
+  const w = createBeach(C.startLevel);
+  assert.equal(applyTool(w, 'bucket', 25.5, 32, 1e9), 0);
+  assert.equal(applyTool(w, 'bucket', 25, 32, NaN), 0);
+  const r = createRun(fixture('oneTower'), C, [
+    { tick: 0, tool: 'bucket', x: 25.5, z: 32 },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      tick: 1 + i,
+      tool: 'bucket' as const,
+      x: 25,
+      z: 32,
+    })),
+  ]);
+  for (let t = 0; t < 70; t++) advance(r);
+  assert.ok(Number.isFinite(r.budget) && r.budget >= 0, `budget ${r.budget}`);
+});
+
+// QA-009: digging the sea slope must not push the beach below zero
+void test('digging never takes the beach below zero', () => {
+  const w = createBeach(C.startLevel);
+  for (let k = 0; k < 20; k++)
+    for (let x = 60; x < 84; x++) applyTool(w, 'dig', x, 32, 0);
+  assert.ok(w.ground.every((g) => g >= 0));
+});
+
+// QA-011: the server sorts and filters a defence log before replaying it
+void test('an unsorted defence log scores the same as the sorted one', () => {
+  const b = fixture('oneTower');
+  const log: Action[] = [
+    { tick: 100, tool: 'bucket', x: 35, z: 32 },
+    { tick: 10, tool: 'bucket', x: 38, z: 32 },
+  ];
+  const sorted = [...log].sort((a, c) => a.tick - c.tick);
+  const junk: Action[] = [{ tick: -5, tool: 'bucket', x: 30, z: 30 }, ...log];
+  assert.deepEqual(runTide(b, C, log), runTide(b, C, sorted));
+  assert.deepEqual(runTide(b, C, junk), runTide(b, C, sorted));
+});

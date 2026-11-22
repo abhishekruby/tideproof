@@ -11,7 +11,13 @@ import {
 } from './beach.ts';
 import { step } from './step.ts';
 import { calm, forcingAt, TIDE_TICKS, TPS, type Conditions } from './tide.ts';
-import { applyTool, sandSpent, sandUsed, type Action } from './tools.ts';
+import {
+  applyTool,
+  cleanActions,
+  sandSpent,
+  sandUsed,
+  type Action,
+} from './tools.ts';
 
 // What the player hands over when they call the tide: their sand and where the flag stands.
 export type Build = {
@@ -135,7 +141,7 @@ export const runTide = (
   c: Conditions,
   actions: readonly Action[] = []
 ): Result => {
-  const r = createRun(build, c, actions);
+  const r = createRun(build, c, cleanActions(actions, TIDE_TICKS));
   while (!r.over) advance(r);
   return {
     ticks: r.ticks,

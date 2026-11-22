@@ -12,8 +12,14 @@ const POUR = UNIT + (UNIT >> 1); // sand added at the centre per pour tick
 const DIG = UNIT; // dug per tick at the centre of the spade
 const DIG_FLOOR = 3 * UNIT; // how far below the beach a hole can go
 
+// Integer cells only: a fractional coordinate would index past the arrays and turn costs into NaN.
 const inside = (x: number, z: number): boolean =>
-  x >= 0 && x < X && z >= 0 && z < Z;
+  Number.isInteger(x) &&
+  Number.isInteger(z) &&
+  x >= 0 &&
+  x < X &&
+  z >= 0 &&
+  z < Z;
 
 // Sand the bucket would add: a packed round tower set down on the surface under its centre.
 // Taller ground inside the footprint stays as it is, so towers merge into slopes and stack up.
@@ -54,7 +60,7 @@ export const applyTool = (
   z: number,
   budget: number
 ): number => {
-  if (!inside(x, z)) return 0;
+  if (!inside(x, z) || !(budget >= 0)) return 0; // also rejects a NaN budget
   if (tool === 'bucket') {
     const cost = bucketPlan(w, x, z, false);
     if (cost === 0 || cost > budget) return 0;
@@ -73,8 +79,26 @@ export const applyTool = (
     }
     return spent;
   }
-  return dig(w, x, z);
+  if (tool === 'dig') return dig(w, x, z);
+  return 0;
 };
+
+// A defence log as the server should trust it: known tools, integer cells, ticks inside the tide,
+// in tick order (stable, so same-tick actions keep the order they were made in).
+export const cleanActions = (
+  actions: readonly Action[],
+  maxTick: number
+): Action[] =>
+  actions
+    .filter(
+      (a) =>
+        (a.tool === 'bucket' || a.tool === 'pour' || a.tool === 'dig') &&
+        Number.isInteger(a.tick) &&
+        a.tick >= 0 &&
+        a.tick < maxTick &&
+        inside(a.x, a.z)
+    )
+    .sort((a, b) => a.tick - b.tick);
 
 // Digging moves sand, it doesn't delete it: the hole goes into castle sand and then the beach
 // itself, and what comes out is thrown onto a rim around the hole. Moats fill with seawater.
@@ -91,7 +115,7 @@ const dig = (w: World, x: number, z: number): number => {
       n -= fromSand;
       const fromBeach = Math.min(
         n,
-        Math.max(0, w.ground[i] - (groundAt(x + dx) - DIG_FLOOR))
+        Math.max(0, w.ground[i] - Math.max(0, groundAt(x + dx) - DIG_FLOOR))
       );
       w.ground[i] -= fromBeach;
       moved += fromSand + fromBeach;
