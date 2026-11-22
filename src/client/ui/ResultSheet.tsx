@@ -172,7 +172,7 @@ export const ResultSheet = ({
   return (
     <section
       aria-label="Run result"
-      className="tp-sheet-in pointer-events-auto w-full max-w-[430px] rounded-[28px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/88 px-5 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#3A2A1F] shadow-[0_-14px_38px_-12px_rgba(58,42,31,0.24)] ring-1 ring-white/75 backdrop-blur-xl select-none mb-3 [@media(max-height:480px)]:px-4 [@media(max-height:480px)]:pt-2"
+      className="tp-sheet-in pointer-events-auto w-full max-w-[430px] rounded-[28px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/95 px-5 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#3A2A1F] shadow-[0_-14px_38px_-12px_rgba(58,42,31,0.24)] ring-1 ring-white/75 select-none mb-3 [@media(max-height:480px)]:px-4 [@media(max-height:480px)]:pt-2"
       style={{
         animation: 'tp-sheet-in 340ms cubic-bezier(0.22,1,0.36,1) both',
       }}
