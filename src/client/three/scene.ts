@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { N, UNIT, WS, X, Z, type World } from '../../shared/sim/beach';
 import { createFlag } from './flag';
+import skyUrl from '../assets/sky.jpg';
+import sandUrl from '../assets/sand.jpg';
+import sandNormalUrl from '../assets/sand-normal.jpg';
+import waterNormalUrl from '../assets/water-normal.jpg';
 
 // The 3D beach: the sim's height map drawn as warm low-poly sand and a living sea at golden hour.
 // One sim cell = one world unit; heights are divided by UNIT. What you see eases towards the sim,
@@ -29,33 +33,36 @@ export type Beach3D = {
 const MARGIN = 26; // mesh cells drawn beyond the sim on the land side and both ends
 const RX = X + MARGIN;
 const RZ = Z + MARGIN * 2;
-const SUN_DIR = new THREE.Vector3(0.2, 0.36, -0.91).normalize(); // low, to the left: side-light
+// where the sun sits in the sky photo (blouberg_sunrise_2), lifted a little for readable shadows
+const SUN_DIR = new THREE.Vector3(-0.94, 0.3, -0.34).normalize();
+const TILE = 14; // world units per repeat of the sand and ripple textures
 const EASE = 10; // per second: how fast the shown terrain catches up with the sim
 
-const SAND_DRY = new THREE.Color(0xf7e0b5);
-const SAND_FLOOR = new THREE.Color(0xf0d3a2);
-const SAND_WET = new THREE.Color(0xa77b4c);
-const SAND_PACKED = new THREE.Color(0xe7b877);
-const SEA_SHALLOW = new THREE.Color(0x3fb6bd);
-const SEA_DEEP = new THREE.Color(0x13789a);
-const FOAM = new THREE.Color(0xffffff);
-const ZENITH = new THREE.Color(0x6f9cc9);
-const MID = new THREE.Color(0xf6c79b);
-const HORIZON = new THREE.Color(0xffad78);
-const FOG = new THREE.Color(0xf6dcc4);
+// sand colours multiply the photo texture, so they are tints, not paint
+const SAND_DRY = new THREE.Color(1.3, 1.12, 0.88);
+const SAND_FLOOR = new THREE.Color(1.3, 1.14, 0.92);
+const SAND_WET = new THREE.Color(0.6, 0.5, 0.4);
+const SAND_PACKED = new THREE.Color(1.26, 1.04, 0.78);
+const SEA_SHALLOW = new THREE.Color(0x5fd0c4);
+const SEA_DEEP = new THREE.Color(0x0e5a6e);
+const FOAM = new THREE.Color(0xf4f7f4);
+const FOG = new THREE.Color(0xbfc2bf); // the photo's horizon haze over the sea
 
 const clampX = (x: number): number => Math.min(X - 1, Math.max(0, x));
 const clampZ = (z: number): number => Math.min(Z - 1, Math.max(0, z));
 
-const gridGeometry = (): THREE.BufferGeometry => {
+const gridGeometry = (channels: 3 | 4): THREE.BufferGeometry => {
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array(RX * RZ * 3);
-  const col = new Float32Array(RX * RZ * 3);
+  const col = new Float32Array(RX * RZ * channels);
+  const uv = new Float32Array(RX * RZ * 2);
   for (let rz = 0; rz < RZ; rz++) {
     for (let rx = 0; rx < RX; rx++) {
       const v = rz * RX + rx;
       pos[v * 3] = rx - MARGIN - X / 2;
       pos[v * 3 + 2] = rz - MARGIN - Z / 2;
+      uv[v * 2] = (pos[v * 3] ?? 0) / TILE;
+      uv[v * 2 + 1] = (pos[v * 3 + 2] ?? 0) / TILE;
     }
   }
   const idx: number[] = [];
@@ -67,14 +74,17 @@ const gridGeometry = (): THREE.BufferGeometry => {
   }
   g.setIndex(idx);
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, channels));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
 };
 
 // Ocean: the sim's swell (peaked, squared sine travelling to the shore) plus a little chop,
 // with analytic normals, crest foam and a turquoise glow where crests face the light.
 // Inside the sim's footprint it ducks under the simulated water, which draws itself.
-const oceanMaterial = (): {
+const oceanMaterial = (
+  normalMap: THREE.Texture
+): {
   material: THREE.MeshStandardMaterial;
   uniforms: Record<string, THREE.IUniform<number>>;
 } => {
@@ -86,9 +96,10 @@ const oceanMaterial = (): {
   };
   const material = new THREE.MeshStandardMaterial({
     color: SEA_DEEP,
-    roughness: 0.22,
+    roughness: 0.06,
     metalness: 0,
-    envMapIntensity: 0.5,
+    normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -111,8 +122,10 @@ const oceanMaterial = (): {
         float a3 = cx * 0.12 - cz * 0.31 - uTime * 1.45;
         float a4 = cx * 0.55 + uTime * 1.7;
         float chop = sin(a2) * 0.55 + sin(a3) * 0.35 + sin(a4) * 0.12;
-        // flat and tucked away inside the sim's footprint, full swell outside it
-        float inSim = step(cx, ${(X - 2).toFixed(1)}) * step(1.0, cz) * step(cz, ${(Z - 2).toFixed(1)});
+        // tucked away inside the sim's footprint, full swell outside it; the edges blend over a few
+        // cells where the simulated water fades out, so there's no step between the two seas
+        float inSim = (1.0 - smoothstep(${(X - 9).toFixed(1)}, ${(X - 2).toFixed(1)}, cx))
+          * smoothstep(0.0, 6.0, cz) * (1.0 - smoothstep(${(Z - 7).toFixed(1)}, ${(Z - 1).toFixed(1)}, cz));
         float m = 1.0 - inSim;
         float hy = (uLevel + uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} + chop * m;
         float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)};
@@ -127,7 +140,7 @@ const oceanMaterial = (): {
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed = vec3(position);
-        transformed.y = mix(uLevel / ${UNIT.toFixed(1)} - 0.5, hy, m);`
+        transformed.y = mix(uLevel / ${UNIT.toFixed(1)} - 1.5, hy, m);`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -138,8 +151,8 @@ const oceanMaterial = (): {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.78, 0.78), vCrest * 0.45);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vFoam * 0.85);`
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.62, 0.6), vCrest * 0.5);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), vFoam * 0.8);`
       );
   };
   return { material, uniforms };
@@ -198,46 +211,33 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(FOG, 140, 650);
+  scene.fog = new THREE.Fog(FOG, 180, 2400);
+  scene.background = FOG.clone();
 
-  // golden-hour sky dome: a hand-tuned gradient and a glowing sun; it also lights reflections
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(1500, 32, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        zenith: { value: ZENITH },
-        mid: { value: MID },
-        horizon: { value: HORIZON },
-        sunDir: { value: SUN_DIR },
-      },
-      vertexShader: `varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: `uniform vec3 zenith; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir;
-        varying vec3 vDir;
-        void main() {
-          float h = max(vDir.y, 0.0);
-          vec3 c = mix(horizon, mid, smoothstep(0.0, 0.18, h));
-          c = mix(c, zenith, smoothstep(0.15, 0.75, h));
-          float s = max(dot(normalize(vDir), sunDir), 0.0);
-          c += vec3(1.0, 0.72, 0.42) * (pow(s, 12.0) * 0.22 + pow(s, 96.0) * 0.45);
-          c = mix(c, vec3(1.0, 0.96, 0.86), smoothstep(0.9993, 0.9996, s));
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    })
-  );
+  const loader = new THREE.TextureLoader();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const skyScene = new THREE.Scene();
-  skyScene.add(sky.clone());
-  scene.environment = pmrem.fromScene(skyScene, 0, 1, 3000).texture; // far enough to see the dome
-  scene.add(sky);
+  let envTarget: THREE.WebGLRenderTarget | null = null;
+  // a real beach at sunrise (CC0, Poly Haven): the backdrop and the light every surface reflects
+  loader.load(skyUrl, (tex) => {
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    scene.background = tex;
+    envTarget = pmrem.fromEquirectangular(tex);
+    scene.environment = envTarget.texture;
+  });
+  const repeatTex = (url: string, srgb: boolean): THREE.Texture => {
+    const t = loader.load(url);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const sandMap = repeatTex(sandUrl, true);
+  const sandNormal = repeatTex(sandNormalUrl, false);
+  const waterNormal = repeatTex(waterNormalUrl, false);
 
-  const sun = new THREE.DirectionalLight(0xffc48a, 2.4);
+  const sun = new THREE.DirectionalLight(0xffd6a8, 2.2);
   sun.position.copy(SUN_DIR).multiplyScalar(120);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -249,81 +249,160 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = 0.04;
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xffe6cc, 0xc79a62, 0.9));
+  scene.add(new THREE.HemisphereLight(0xcfe0f0, 0xb08a60, 0.35));
 
-  const sandGeo = gridGeometry();
-  const sand = new THREE.Mesh(
-    sandGeo,
-    // flat-shaded facets: a soft low-poly diorama look that reads as design, not as a grid
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.95,
-      metalness: 0,
-    })
-  );
+  const sandGeo = gridGeometry(3);
+  const sandMat = new THREE.MeshStandardMaterial({
+    map: sandMap,
+    normalMap: sandNormal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    vertexColors: true,
+    roughness: 1,
+    metalness: 0,
+    envMapIntensity: 0.6,
+  });
+  // Triplanar: tower walls take the grain from the side instead of a texture smeared down them,
+  // and the ripple relief fades out on steep faces.
+  // peak tide: a glowing contour painted on the sand where the sea will reach
+  const markUniforms = {
+    uMark: { value: 0 },
+    uMarkOn: { value: 0 },
+    uTime: { value: 0 },
+  };
+  sandMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, markUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTriPos; varying vec3 vTriNrm;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vTriPos = (modelMatrix * vec4(transformed, 1.0)).xyz / ${TILE.toFixed(1)};
+        vTriNrm = normalize(mat3(modelMatrix) * objectNormal);`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTriPos; varying vec3 vTriNrm;
+        uniform float uMark; uniform float uMarkOn; uniform float uTime;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `vec3 triW = pow(abs(normalize(vTriNrm)), vec3(4.0));
+        triW /= triW.x + triW.y + triW.z;
+        diffuseColor *= texture2D(map, vTriPos.zy) * triW.x
+          + texture2D(map, vTriPos.xz) * triW.y
+          + texture2D(map, vTriPos.xy) * triW.z;
+        float markD = abs(vTriPos.y * ${TILE.toFixed(1)} - uMark);
+        float markBand = (1.0 - smoothstep(0.05, 0.28, markD)) * uMarkOn;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.95, 1.0),
+          markBand * (0.55 + 0.25 * sin(uTime * 2.6)));`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        THREE.ShaderChunk.normal_fragment_maps.replace(
+          'mapN.xy *= normalScale;',
+          'mapN.xy *= normalScale * triW.y;'
+        )
+      );
+  };
+  const sand = new THREE.Mesh(sandGeo, sandMat);
   sand.castShadow = true;
   sand.receiveShadow = true;
   scene.add(sand);
 
-  const waterGeo = gridGeometry();
+  // the simulated sea: clear in the shallows, deep teal further out, foam where it runs fast;
+  // vertex alpha fades it out at the waterline instead of a hard edge
+  const waterGeo = gridGeometry(4);
   const water = new THREE.Mesh(
     waterGeo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.88,
-      roughness: 0.22,
+      depthWrite: false,
+      roughness: 0.06,
       metalness: 0,
-      envMapIntensity: 0.5,
+      normalMap: waterNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
     })
   );
   water.receiveShadow = true;
   scene.add(water);
 
   // the ocean out to the horizon
-  const ocean = oceanMaterial();
+  const ocean = oceanMaterial(waterNormal);
   const oceanGeo = new THREE.PlaneGeometry(900, 900, 180, 180);
   oceanGeo.rotateX(-Math.PI / 2);
+  oceanGeo.translate(-2 + 450, 0, 0);
+  {
+    // ripple texture in world units, matching the simulated water's
+    const p = oceanGeo.getAttribute('position');
+    const uv = oceanGeo.getAttribute('uv');
+    for (let i = 0; i < p.count; i++)
+      uv.setXY(i, p.getX(i) / TILE, p.getZ(i) / TILE);
+  }
   const oceanMesh = new THREE.Mesh(oceanGeo, ocean.material);
-  oceanMesh.position.set(-2 + 450, 0, 0);
   oceanMesh.receiveShadow = true;
   oceanMesh.frustumCulled = false; // the shader moves it
   scene.add(oceanMesh);
+  // a coarse skirt of the same sea out to the horizon, just under the detailed patch, so the sea
+  // meets the sky instead of ending at a visible edge
+  const farGeo = new THREE.PlaneGeometry(16000, 16000, 64, 64);
+  farGeo.rotateX(-Math.PI / 2);
+  farGeo.translate(-2 + 8000, -0.4, 0);
+  const far = new THREE.Mesh(farGeo, ocean.material);
+  far.frustumCulled = false;
+  scene.add(far);
 
   // the dry beach behind the sim, out to the dunes, so there's never an edge
+  // It has a hole where the sand mesh is, or it would cover every moat dug on the dry beach.
+  const x0 = -MARGIN - X / 2;
+  const z0 = -MARGIN - Z / 2;
+  const z1 = RZ - 1 - MARGIN - Z / 2;
+  const landShape = new THREE.Shape()
+    .moveTo(-2000, -1000)
+    .lineTo(-2, -1000)
+    .lineTo(-2, 1000)
+    .lineTo(-2000, 1000)
+    .closePath();
+  // shape y is world -z once the shape is laid flat
+  landShape.holes.push(
+    new THREE.Path()
+      .moveTo(x0, -z1)
+      .lineTo(-2, -z1)
+      .lineTo(-2, -z0)
+      .lineTo(x0, -z0)
+      .closePath()
+  );
+  const landGeo = new THREE.ShapeGeometry(landShape);
+  {
+    const p = landGeo.getAttribute('position');
+    const uv = landGeo.getAttribute('uv');
+    for (let i = 0; i < p.count; i++)
+      uv.setXY(i, p.getX(i) / TILE, -p.getY(i) / TILE);
+  }
   const land = new THREE.Mesh(
-    new THREE.PlaneGeometry(2000, 2000),
+    landGeo,
     new THREE.MeshStandardMaterial({
+      map: sandMap,
+      normalMap: sandNormal,
       color: SAND_FLOOR,
-      flatShading: true,
-      roughness: 0.95,
+      roughness: 1,
+      envMapIntensity: 0.6,
     })
   );
   land.rotation.x = -Math.PI / 2;
-  land.position.set(-1000 - 2, 8 - 0.05, 0);
+  land.position.set(0, 8, 0);
   land.receiveShadow = true;
   scene.add(land);
 
   const flag = createFlag();
   flag.group.scale.setScalar(0.62);
   scene.add(flag.group);
-
-  // peak-tide ghost: a faint shimmering sheet showing how high the sea will come
-  const markMat = new THREE.MeshBasicMaterial({
-    color: 0xd6f6f4,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const mark = new THREE.Mesh(
-    new THREE.PlaneGeometry(X + MARGIN * 2, Z + MARGIN * 2),
-    markMat
-  );
-  mark.rotation.x = -Math.PI / 2;
-  mark.visible = false;
-  scene.add(mark);
 
   const bucket = makeBucket();
   scene.add(bucket);
@@ -470,28 +549,32 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
         const d = wd / WS; // depth in height units
         const smooth = sea[i] ?? NaN;
-        if (Number.isNaN(smooth)) {
-          waterPos.setY(v, h - 2); // dry and away from the water: hidden under the sand
-          waterCol.setXYZ(v, SEA_SHALLOW.r, SEA_SHALLOW.g, SEA_SHALLOW.b);
+        // fade the simulated sea out towards the ends and the far edge, where the ocean takes over
+        const edge = outside
+          ? 0
+          : Math.min(1, z / 5, (Z - 1 - z) / 5, (X - 3 - x) / 6);
+        if (Number.isNaN(smooth) || edge <= 0) {
+          waterPos.setY(v, h - 0.6); // dry and away from the water: hidden under the sand
+          waterCol.setXYZW(v, SEA_SHALLOW.r, SEA_SHALLOW.g, SEA_SHALLOW.b, 0);
         } else if (d > 0) {
           waterPos.setY(v, smooth);
-          c.copy(SEA_SHALLOW).lerp(SEA_DEEP, Math.min(1, d / (2.5 * UNIT)));
+          const deep = Math.min(1, d / (3 * UNIT));
+          c.copy(SEA_SHALLOW).lerp(SEA_DEEP, deep);
           const flow =
             ((w.fr[i] ?? 0) +
               (w.fl[i] ?? 0) +
               (w.ff[i] ?? 0) +
               (w.fb[i] ?? 0)) /
             WS;
-          const foam = Math.min(
-            1,
-            Math.max(0, flow / 10 - 0.1) + (d < UNIT ? 0.35 : 0)
-          );
+          const foam = Math.min(1, Math.max(0, flow / 12 - 0.15));
           c.lerp(FOAM, foam * 0.85);
-          waterCol.setXYZ(v, c.r, c.g, c.b);
+          // clear where it's shallow, so the wet sand shows through
+          const a = Math.min(1, 0.3 + deep * 0.75 + foam * 0.6);
+          waterCol.setXYZW(v, c.r, c.g, c.b, a * edge);
         } else {
-          // a dry cell beside water: meet the wall flat at the waterline (the wall hides the rest)
+          // a dry cell beside water: the waterline, fully faded
           waterPos.setY(v, smooth);
-          waterCol.setXYZ(v, FOAM.r, FOAM.g, FOAM.b);
+          waterCol.setXYZW(v, FOAM.r, FOAM.g, FOAM.b, 0);
         }
       }
     }
@@ -507,6 +590,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     if (u.uAmp) u.uAmp.value = swell.amp;
     if (u.uCycles) u.uCycles.value = swell.cycles;
     if (u.uTime) u.uTime.value = seconds;
+    waterNormal.offset.set(seconds * 0.018, seconds * 0.011); // drifting ripples
 
     const f = w.flag;
     flag.setVisible(f >= 0);
@@ -518,7 +602,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       flagLook.set(fx - X / 2, fy + 3, fz - Z / 2);
     }
     flag.update(seconds);
-    if (mark.visible) markMat.opacity = 0.16 + 0.06 * Math.sin(seconds * 2.2);
+    markUniforms.uTime.value = seconds;
 
     // the bucket: drop, squash, lift off
     if (bucketStart >= 0) {
@@ -629,8 +713,8 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       bucketStart = lastSeconds < 0 ? 0 : lastSeconds;
     },
     tideMark: (level) => {
-      mark.visible = level !== null;
-      if (level !== null) mark.position.set(0, level / UNIT, 0);
+      markUniforms.uMarkOn.value = level === null ? 0 : 1;
+      if (level !== null) markUniforms.uMark.value = level / UNIT;
     },
     focus,
     resetView: () => {
@@ -647,6 +731,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     },
     dispose: () => {
       controls.dispose();
+      envTarget?.dispose();
       pmrem.dispose();
       renderer.dispose();
     },
