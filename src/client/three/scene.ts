@@ -19,6 +19,7 @@ export type Beach3D = {
   height: (x: number, z: number) => number; // displayed sand height in world units
   setOneFingerOrbit: (on: boolean) => void; // off while a drag tool (pour, dig) is in hand
   bucketDrop: (x: number, z: number) => void;
+  tideMark: (level: number | null) => void; // a ghost sheet at peak tide while building
   focus: (k: number) => void; // 0 = free camera, 0..1 = moving in on the flag, 1 = there
   resetView: () => void;
   shake: (dx: number, dy: number) => void;
@@ -181,12 +182,20 @@ const makeBucket = (): THREE.Group => {
 };
 
 export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Phones and laptops share weak GPUs: no MSAA, plain shadow filtering, and a resolution that
+  // adapts to hold the frame rate (see adapt() below).
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    powerPreference: 'high-performance',
+  });
+  const maxRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  let ratio = maxRatio;
+  renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.78;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(FOG, 140, 650);
@@ -300,6 +309,22 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   flag.group.scale.setScalar(0.62);
   scene.add(flag.group);
 
+  // peak-tide ghost: a faint shimmering sheet showing how high the sea will come
+  const markMat = new THREE.MeshBasicMaterial({
+    color: 0xd6f6f4,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mark = new THREE.Mesh(
+    new THREE.PlaneGeometry(X + MARGIN * 2, Z + MARGIN * 2),
+    markMat
+  );
+  mark.rotation.x = -Math.PI / 2;
+  mark.visible = false;
+  scene.add(mark);
+
   const bucket = makeBucket();
   scene.add(bucket);
   let bucketStart = -1;
@@ -333,10 +358,38 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   let shakeX = 0;
   let shakeY = 0;
 
+  // Adaptive resolution: every second, step the render scale down when frames run slow and back
+  // up when there's headroom. Pixels drawn are the main cost on integrated and phone GPUs.
+  const MIN_RATIO = 0.75; // floor: throttled browsers (battery saver, 30 Hz) must not go blurry
+  let frames = 0;
+  let windowStart = -1;
+  const adapt = (seconds: number): void => {
+    if (windowStart < 0) windowStart = seconds;
+    frames++;
+    const span = seconds - windowStart;
+    if (span < 1) return;
+    const fps = frames / span;
+    frames = 0;
+    windowStart = seconds;
+    const next =
+      fps < 45
+        ? Math.max(MIN_RATIO, ratio * 0.85)
+        : fps > 57
+          ? Math.min(maxRatio, ratio * 1.08)
+          : ratio;
+    if (Math.abs(next - ratio) > 0.01) {
+      ratio = next;
+      renderer.setPixelRatio(ratio);
+    }
+  };
+
   const resize = (): void => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * renderer.getPixelRatio())) {
+    if (
+      canvas.width !== Math.round(w * ratio) ||
+      canvas.height !== Math.round(h * ratio)
+    ) {
       renderer.setSize(w, h, false);
     }
     camera.aspect = w / h;
@@ -383,6 +436,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   };
 
   const draw = (w: World, seconds: number, swell: Swell): void => {
+    adapt(seconds);
     resize();
     const dt = lastSeconds < 0 ? 0 : Math.min(0.1, seconds - lastSeconds);
     lastSeconds = seconds;
@@ -464,6 +518,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       flagLook.set(fx - X / 2, fy + 3, fz - Z / 2);
     }
     flag.update(seconds);
+    if (mark.visible) markMat.opacity = 0.16 + 0.06 * Math.sin(seconds * 2.2);
 
     // the bucket: drop, squash, lift off
     if (bucketStart >= 0) {
@@ -572,6 +627,10 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     bucketDrop: (x, z) => {
       bucketAt.set(x - X / 2, shown[clampZ(z) * X + clampX(x)] ?? 0, z - Z / 2);
       bucketStart = lastSeconds < 0 ? 0 : lastSeconds;
+    },
+    tideMark: (level) => {
+      mark.visible = level !== null;
+      if (level !== null) mark.position.set(0, level / UNIT, 0);
     },
     focus,
     resetView: () => {

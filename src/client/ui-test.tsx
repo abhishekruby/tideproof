@@ -175,8 +175,10 @@ export const UiTest = () => {
             medal="silver"
             line="Your moat was more of a suggestion."
             next="Gold at 30 s"
+            againLabel="Tweak & retry"
             onAgain={() => setDemo('build')}
             onWatch={() => setDemo('tide')}
+            onNew={() => setDemo('build')}
           />
         )}
 
@@ -186,8 +188,10 @@ export const UiTest = () => {
             medal="gold"
             line="The sea gave up first."
             next={null}
+            againLabel="Tweak & retry"
             onAgain={() => setDemo('build')}
             onWatch={() => setDemo('tide')}
+            onNew={() => setDemo('build')}
           />
         )}
       </div>
