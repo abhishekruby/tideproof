@@ -22,7 +22,7 @@ import {
 import {
   applyTool,
   plantFlag,
-  sandUsed,
+  sandSpent,
   type Action,
 } from '../shared/sim/tools';
 import {
@@ -43,7 +43,7 @@ import {
   win,
 } from './audio';
 import { createFx } from './canvas/fx';
-import { createBeach3D } from './three/scene';
+import { createBeach3D, type Beach3D } from './three/scene';
 import { Dock, type Tool } from './ui/Dock';
 import { Hud } from './ui/Hud';
 import { ResultSheet } from './ui/ResultSheet';
@@ -52,7 +52,12 @@ import { ResultSheet } from './ui/ResultSheet';
 // you kept back. ponytail: local only, no Devvit backend; T11 moves this into game.html.
 
 type Phase = 'build' | 'tide' | 'outro' | 'result';
-type Snapshot = { sand: Int32Array; hard: Int32Array; flag: number };
+type Snapshot = {
+  sand: Int32Array;
+  hard: Int32Array;
+  ground: Int32Array;
+  flag: number;
+};
 type Game = {
   phase: Phase;
   world: World; // the beach while building
@@ -122,7 +127,7 @@ const freshGame = (): Game => ({
 const sandLeft = (g: Game): number =>
   g.run && g.phase !== 'build'
     ? g.run.budget
-    : Math.max(0, C.budget - sandUsed(g.world.sand));
+    : Math.max(0, C.budget - sandSpent(g.world));
 
 const uiOf = (g: Game): Ui => ({
   phase: g.phase,
@@ -131,7 +136,7 @@ const uiOf = (g: Game): Ui => ({
   replay: g.replay,
   muted: isMuted(),
   hasFlag: g.world.flag >= 0,
-  built: sandUsed(g.world.sand) > 0,
+  built: sandSpent(g.world) > 0,
   canUndo: g.undo.length > 0,
   sand: sandLeft(g) / C.budget,
   ticks: g.run?.ticks ?? 0,
@@ -177,6 +182,7 @@ export const Toy = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const beachRef = useRef<Beach3D | null>(null);
   const game = useRef<Game>(freshGame());
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const sync = () => setUi(uiOf(game.current));
@@ -197,6 +203,7 @@ export const Toy = () => {
       }
       return;
     }
+    beachRef.current = beach;
     const fx = createFx(overlay);
     const ac = new AbortController();
     const on = { signal: ac.signal };
@@ -237,6 +244,7 @@ export const Toy = () => {
         g.undo.push({
           sand: g.world.sand.slice(),
           hard: g.world.hard.slice(),
+          ground: g.world.ground.slice(),
           flag: g.world.flag,
         });
         if (g.undo.length > UNDO_LIMIT) g.undo.shift();
@@ -249,6 +257,7 @@ export const Toy = () => {
             applyTool(g.world, 'bucket', pointer.x, pointer.z, sandLeft(g)) > 0;
           if (changed) {
             bucket();
+            beach.bucketDrop(pointer.x, pointer.z);
             puffAt(pointer.x, pointer.z, g.world, 'sand', 12);
           }
         }
@@ -267,25 +276,60 @@ export const Toy = () => {
           z: pointer.z,
         });
         bucket();
+        beach.bucketDrop(pointer.x, pointer.z);
         puffAt(pointer.x, pointer.z, g.run.world, 'sand', 12);
       }
+    };
+    // Pour and dig act while the finger is down. Bucket and flag act on a tap, so the same finger
+    // can drag to orbit the camera without building anything.
+    const TAP_SLOP = 10; // px a tap may wander
+    const TAP_MS = 450;
+    const press = { x: 0, y: 0, at: 0, moved: false, fingers: 0 };
+    const dragTool = (): boolean => {
+      const t = game.current.tool;
+      return t === 'pour' || t === 'dig';
     };
     canvas.addEventListener(
       'pointerdown',
       (e) => {
-        canvas.setPointerCapture(e.pointerId);
+        press.fingers++;
+        press.x = e.clientX;
+        press.y = e.clientY;
+        press.at = performance.now();
+        press.moved = press.fingers > 1;
         aim(e);
-        pointer.down = true;
-        tap();
+        pointer.down = dragTool() && press.fingers === 1;
+        if (pointer.down) tap();
       },
       on
     );
-    canvas.addEventListener('pointermove', aim, on);
-    const up = () => {
+    canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP)
+          press.moved = true;
+        aim(e);
+      },
+      on
+    );
+    const up = (e: PointerEvent) => {
+      press.fingers = Math.max(0, press.fingers - 1);
+      const wasTap = !press.moved && performance.now() - press.at < TAP_MS;
+      if (wasTap && !dragTool()) {
+        aim(e);
+        tap();
+      }
       pointer.down = false;
     };
     canvas.addEventListener('pointerup', up, on);
-    canvas.addEventListener('pointercancel', up, on);
+    canvas.addEventListener(
+      'pointercancel',
+      () => {
+        press.fingers = 0;
+        pointer.down = false;
+      },
+      on
+    );
 
     // Where the sea knocked packed sand off since the last look: puffs, crumbles, splashes.
     const lastHard = new Int32Array(N);
@@ -395,11 +439,17 @@ export const Toy = () => {
       const [sx, sy] = fx.shakeOffset();
       beach.shake(sx * 0.6, sy * 0.6);
       const live = g.run && g.phase !== 'build' ? g.run : null;
-      beach.draw(
-        live ? live.world : g.world,
-        now / 1000,
-        live ? forcingAt(C, live.ticks).level : C.startLevel
-      );
+      // the swell, with the part-tick since the last sim step so the ocean moves smoothly
+      const frac = acc / (1000 / TPS);
+      const sea = live ? forcingAt(C, live.ticks) : calm(C, buildTick);
+      beach.setOneFingerOrbit(!dragTool() || !canAct);
+      beach.draw(live ? live.world : g.world, now / 1000, {
+        level: sea.level,
+        amp: sea.amp,
+        cycles:
+          ((live ? live.ticks : buildTick) + (live && live.over ? 0 : frac)) /
+          C.period,
+      });
       fx.draw((x, y) => [x * PX, y * PX], PX);
       // the HUD's numbers move every frame; React only needs them a few times a second
       if (now - uiClock > 100) {
@@ -428,6 +478,7 @@ export const Toy = () => {
     if (!s) return;
     g.world.sand.set(s.sand);
     g.world.hard.set(s.hard);
+    g.world.ground.set(s.ground);
     g.world.flag = s.flag;
     sync();
   };
@@ -448,10 +499,12 @@ export const Toy = () => {
     g.run = createRun(g.build, C, g.actions.slice());
     g.replay = true;
     g.phase = 'tide';
+    beachRef.current?.focus(0);
     sync();
   };
   const buildAgain = () => {
     seaLevel(0.15);
+    beachRef.current?.resetView();
     game.current = freshGame();
     sync();
   };
