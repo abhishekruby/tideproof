@@ -2,8 +2,15 @@ import {
   bucket,
   crumble,
   fail,
+  gullsStart,
+  gullsStop,
   isMuted,
   pat,
+  pipCheer,
+  pipHop,
+  pipNervous,
+  pipWin,
+  pipYelp,
   pourStart,
   pourStop,
   seaLevel,
@@ -11,6 +18,7 @@ import {
   seaStop,
   setMuted,
   splash,
+  surfHiss,
   unlockAudio,
   wave,
   win,
@@ -18,14 +26,21 @@ import {
 
 const muteBtn = document.getElementById('btn-mute');
 const seaBtn = document.getElementById('btn-sea');
+const gullsBtn = document.getElementById('btn-gulls');
 const pourBtn = document.getElementById('btn-pour');
 const patBtn = document.getElementById('btn-pat');
 const bucketBtn = document.getElementById('btn-bucket');
 const splashBtn = document.getElementById('btn-splash');
+const surfHissBtn = document.getElementById('btn-surf-hiss');
 const waveBtn = document.getElementById('btn-wave');
 const crumbleBtn = document.getElementById('btn-crumble');
 const failBtn = document.getElementById('btn-fail');
 const winBtn = document.getElementById('btn-win');
+const pipHopBtn = document.getElementById('btn-pip-hop');
+const pipNervousBtn = document.getElementById('btn-pip-nervous');
+const pipCheerBtn = document.getElementById('btn-pip-cheer');
+const pipYelpBtn = document.getElementById('btn-pip-yelp');
+const pipWinBtn = document.getElementById('btn-pip-win');
 const seaLevelInput = document.getElementById('sea-level');
 const seaLevelValue = document.getElementById('sea-level-value');
 const strengthInput = document.getElementById('wave-strength');
@@ -34,6 +49,7 @@ const statusEl = document.getElementById('status');
 
 let pouring = false;
 let seaOn = false;
+let gullsOn = false;
 
 function setStatus(text: string): void {
   if (statusEl) statusEl.textContent = text;
@@ -56,6 +72,12 @@ function renderSea(): void {
   if (!(seaBtn instanceof HTMLButtonElement)) return;
   seaBtn.setAttribute('aria-pressed', String(seaOn));
   seaBtn.textContent = seaOn ? 'Sea (stop)' : 'Sea (start)';
+}
+
+function renderGulls(): void {
+  if (!(gullsBtn instanceof HTMLButtonElement)) return;
+  gullsBtn.setAttribute('aria-pressed', String(gullsOn));
+  gullsBtn.textContent = gullsOn ? 'Gulls (stop)' : 'Gulls (start)';
 }
 
 function renderPour(): void {
@@ -114,6 +136,27 @@ if (seaBtn instanceof HTMLButtonElement) {
   });
 }
 
+if (gullsBtn instanceof HTMLButtonElement) {
+  gullsBtn.addEventListener('click', () => {
+    unlockAudio();
+    if (gullsOn) {
+      gullsOn = false;
+      gullsStop();
+      renderGulls();
+      setStatus('Stopped distant seagulls.');
+    } else {
+      gullsOn = true;
+      gullsStart();
+      renderGulls();
+      setStatus(
+        isMuted()
+          ? 'Gulls armed (will schedule after unmute).'
+          : 'Gulls enabled (random 4–11 s gaps).'
+      );
+    }
+  });
+}
+
 if (pourBtn instanceof HTMLButtonElement) {
   pourBtn.addEventListener('click', () => {
     unlockAudio();
@@ -158,6 +201,15 @@ if (splashBtn instanceof HTMLButtonElement) {
   });
 }
 
+if (surfHissBtn instanceof HTMLButtonElement) {
+  surfHissBtn.addEventListener('click', () => {
+    unlockAudio();
+    const s = getStrength();
+    surfHiss(s);
+    setStatus(`Played surfHiss (${s.toFixed(2)}, 0.4 s rate limit).`);
+  });
+}
+
 if (waveBtn instanceof HTMLButtonElement) {
   waveBtn.addEventListener('click', () => {
     unlockAudio();
@@ -192,6 +244,46 @@ if (winBtn instanceof HTMLButtonElement) {
   });
 }
 
+if (pipHopBtn instanceof HTMLButtonElement) {
+  pipHopBtn.addEventListener('click', () => {
+    unlockAudio();
+    pipHop();
+    setStatus('Played pipHop ("hup!").');
+  });
+}
+
+if (pipNervousBtn instanceof HTMLButtonElement) {
+  pipNervousBtn.addEventListener('click', () => {
+    unlockAudio();
+    pipNervous();
+    setStatus('Played pipNervous ("uh-oh", 2.5 s rate limit).');
+  });
+}
+
+if (pipCheerBtn instanceof HTMLButtonElement) {
+  pipCheerBtn.addEventListener('click', () => {
+    unlockAudio();
+    pipCheer();
+    setStatus('Played pipCheer ("yay-ya!", 1.5 s rate limit).');
+  });
+}
+
+if (pipYelpBtn instanceof HTMLButtonElement) {
+  pipYelpBtn.addEventListener('click', () => {
+    unlockAudio();
+    pipYelp();
+    setStatus('Played pipYelp ("waah!").');
+  });
+}
+
+if (pipWinBtn instanceof HTMLButtonElement) {
+  pipWinBtn.addEventListener('click', () => {
+    unlockAudio();
+    pipWin();
+    setStatus('Played pipWin (5-syllable babble).');
+  });
+}
+
 if (seaLevelInput instanceof HTMLInputElement) {
   seaLevelInput.addEventListener('input', () => {
     const v = Number(seaLevelInput.value);
@@ -209,4 +301,5 @@ if (strengthInput instanceof HTMLInputElement) {
 
 renderMute();
 renderSea();
+renderGulls();
 renderPour();
