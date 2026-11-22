@@ -68,6 +68,18 @@ export const swellTable = (f: Forcing, out: Int32Array): void => {
 };
 
 // Where (x, z) sits in the swell cycle: crests travel towards the shore (−x) at a slight angle,
-// about 26 cells apart.
-export const swellIndex = (f: Forcing, x: number, z: number): number =>
-  ((f.phase + x * 10 + z * 2) >> 2) & 63;
+// about 26 cells apart. Each crest is bent along the shore by up to ±4 cells and runs 3/4 to
+// full height in places; the shape belongs to the crest (k counts crests), so it keeps its
+// shape as it travels and the next one comes in different.
+const crest = (f: Forcing, x: number, z: number): number =>
+  (f.phase + x * 10 + z * 2) >> 8;
+
+export const swellIndex = (f: Forcing, x: number, z: number): number => {
+  const k = crest(f, x, z);
+  const bend = ((SIN[(z + k * 13) & 63] ?? 0) * 40) >> 7;
+  return ((f.phase + x * 10 + z * 2 + bend) >> 2) & 63;
+};
+
+// out of 256
+export const swellReach = (f: Forcing, x: number, z: number): number =>
+  224 + (((SIN[(z * 2 + crest(f, x, z) * 29) & 63] ?? 0) * 32) >> 7);

@@ -84,12 +84,12 @@ const OTHER_DAY: Conditions = {
 // must update them on purpose, with the reason in the commit message.
 const GOLDEN: Record<string, [number, number]> = {
   noFlag: [0, 0],
-  bareFlag: [429, 441],
-  lazyPile: [746, 765],
-  oneTower: [1065, 1049],
-  twoStack: [1525, 1488],
+  bareFlag: [449, 548],
+  lazyPile: [844, 824],
+  oneTower: [1106, 1114],
+  twoStack: [1580, 1579],
   castle: [1800, 1800],
-  shoreTwo: [629, 642],
+  shoreTwo: [659, 681],
 };
 
 void test('golden tick counts', () => {

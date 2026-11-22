@@ -134,7 +134,13 @@ const oceanMaterial = (
         `vec4 wp0 = modelMatrix * vec4(position, 1.0);
         float cx = wp0.x + ${(X / 2).toFixed(1)};
         float cz = wp0.z + ${(Z / 2).toFixed(1)};
-        float th = 6.2831853 * (uCycles + (cx * 10.0 + cz * 2.0) / 256.0);
+        // the sim's swell (tide.ts swellIndex/swellReach): each crest bent along the shore and
+        // taller in places, the shape travelling with the crest
+        float base = uCycles * 256.0 + cx * 10.0 + cz * 2.0;
+        float crestK = floor(base / 256.0);
+        float bendP = 39.7 * sin(6.2831853 * (cz + crestK * 13.0) / 64.0);
+        float reach = (224.0 + 31.75 * sin(6.2831853 * (cz * 2.0 + crestK * 29.0) / 64.0)) / 256.0;
+        float th = 6.2831853 * (base + bendP) / 256.0;
         float s = (sin(th) + 1.0) * 0.5;
         // two more wave trains at other angles and lengths, so the open sea isn't corduroy
         float a2 = cx * 0.21 + cz * 0.16 - uTime * 1.1;
@@ -152,8 +158,8 @@ const oceanMaterial = (
         float lv = uLevel / ${UNIT.toFixed(1)};
         // swells shrink as the water gets shallow (they'd sit on the beach as blobs otherwise)
         m *= smoothstep(0.2, 3.0, lv - seabed(wp0.xz));
-        float hy = lv + ((uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} + chop) * m;
-        float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)} * m;
+        float hy = lv + ((uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} * reach + chop) * m;
+        float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)} * m * reach;
         float dx = (dhdth * 6.2831853 * 10.0 / 256.0
           + cos(a2) * 0.55 * 0.21 + cos(a3) * 0.35 * 0.12 + cos(a4) * 0.12 * 0.55) * m;
         float dz = (dhdth * 6.2831853 * 2.0 / 256.0

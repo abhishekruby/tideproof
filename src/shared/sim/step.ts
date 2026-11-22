@@ -1,5 +1,5 @@
 import { N, top, UNIT, WS, X, Z, type World } from './beach.ts';
-import { swellIndex, swellTable, type Forcing } from './tide.ts';
+import { swellIndex, swellReach, swellTable, type Forcing } from './tide.ts';
 
 // Shallow water on a height map ("virtual pipes"): each cell pushes water to its four neighbours
 // in proportion to the difference in water surface, with momentum kept in the flux.
@@ -101,7 +101,8 @@ const sea = (w: World, f: Forcing): void => {
     for (let z = 0; z < Z; z++) {
       const i = z * X + x;
       const s = top(w, i) * WS + w.water[i];
-      const target = swell[swellIndex(f, x, z)] * WS;
+      const wave = swell[swellIndex(f, x, z)] - f.level;
+      const target = (f.level + ((wave * swellReach(f, x, z)) >> 8)) * WS;
       w.water[i] = Math.max(0, w.water[i] + (((target - s) * pull) >> 4));
     }
   }
