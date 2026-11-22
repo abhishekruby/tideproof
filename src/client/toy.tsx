@@ -190,18 +190,14 @@ const nextMedal = (ticks: number): MedalInfo | null =>
 
 const hintFor = (ui: Ui): string => {
   if (ui.phase === 'tide' && ui.rogueSoon)
-    return 'Rogue wave incoming! Brace the front wall!';
+    return 'Rogue wave! Patch the front wall!';
   if (ui.phase === 'tide') {
-    return ui.replay
-      ? 'Replay'
-      : 'Defend! Tap to patch your walls with the sand you kept';
+    return ui.replay ? 'Replay' : 'Defend! Tap walls to patch them';
   }
   if (ui.phase !== 'build') return '';
-  if (!ui.built)
-    return 'Tap to set down a bucket tower. The glowing line is high tide';
-  if (!ui.hasFlag)
-    return 'Pip will stand on your highest tower. Tap Pip to choose a spot';
-  return 'Keep some sand to defend with, then bring the tide!';
+  if (!ui.built) return 'Tap the sand to build a tower';
+  if (!ui.hasFlag) return 'The glowing line is high tide. Build above it';
+  return 'Save some sand to defend, then go!';
 };
 
 // A short buzz on phones that support it (Android); silently nothing elsewhere.
@@ -623,10 +619,27 @@ export const Toy = () => {
     const g = game.current;
     // no spot chosen: Pip climbs the highest point of the castle
     if (g.world.flag < 0) {
-      let best = 0;
-      for (let i = 1; i < N; i++)
-        if (top(g.world, i) > top(g.world, best)) best = i;
-      plantFlag(g.world, best % X, (best - (best % X)) / X);
+      // aim at the middle of the castle's highest part, not a corner of it
+      let max = 0;
+      for (let i = 0; i < N; i++) max = Math.max(max, top(g.world, i));
+      let sx = 0;
+      let sz = 0;
+      let n = 0;
+      for (let i = 0; i < N; i++) {
+        if ((g.world.sand[i] ?? 0) === 0 || top(g.world, i) < max - 2 * UNIT)
+          continue;
+        sx += i % X;
+        sz += (i - (i % X)) / X;
+        n++;
+      }
+      if (n > 0) plantFlag(g.world, Math.round(sx / n), Math.round(sz / n));
+      // towers far apart: the middle is open beach, so take the tallest one instead
+      if (g.world.flag < 0 || top(g.world, g.world.flag) < max - 2 * UNIT) {
+        let best = 0;
+        for (let i = 1; i < N; i++)
+          if (top(g.world, i) > top(g.world, best)) best = i;
+        plantFlag(g.world, best % X, (best - (best % X)) / X);
+      }
     }
     g.build = buildOf(g.world);
     g.actions = [];
