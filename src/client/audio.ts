@@ -25,6 +25,11 @@ let activePour: PourHandle | null = null;
 let activeSea: SeaHandle | null = null;
 let seaWanted = false;
 let seaIntensity = 0.3;
+let gullsWanted = false;
+let gullTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPipNervous = -Infinity;
+let lastPipCheer = -Infinity;
+let lastSurfHiss = -Infinity;
 let muted = (() => {
   try {
     return globalThis.localStorage.getItem(MUTE_KEY) === 'true';
@@ -92,16 +97,104 @@ function stopSeaNodes(): void {
   }
 }
 
+function clearGullTimer(): void {
+  if (gullTimer === null) return;
+  clearTimeout(gullTimer);
+  gullTimer = null;
+}
+
+function playGullCall(ac: AudioContext): void {
+  const t0 = ac.currentTime;
+  const squawks = Math.random() < 0.55 ? 2 : 3;
+  const panVal = (Math.random() * 2 - 1) * 0.85;
+  const out: AudioNode =
+    typeof ac.createStereoPanner === 'function'
+      ? (() => {
+          const p = ac.createStereoPanner();
+          p.pan.setValueAtTime(panVal, t0);
+          p.connect(ac.destination);
+          return p;
+        })()
+      : ac.destination;
+
+  let offset = 0;
+  for (let i = 0; i < squawks; i++) {
+    const start = t0 + offset;
+    const dur = 0.24 + Math.random() * 0.08;
+    const base = (1580 + Math.random() * 240) * (1 - i * 0.06);
+    const osc = ac.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(base, start);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.24, start + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.66, start + dur);
+
+    // Subtle FM rasp gives the gull cry a natural nasal edge.
+    const fm = ac.createOscillator();
+    fm.frequency.setValueAtTime(24 + Math.random() * 8, start);
+    const fmGain = ac.createGain();
+    fmGain.gain.setValueAtTime(26, start);
+    fm.connect(fmGain).connect(osc.frequency);
+
+    const bp = makeFilter(ac, 'bandpass', base * 1.1, start, 3.4);
+    bp.frequency.exponentialRampToValueAtTime(base * 0.78, start + dur);
+    const env = makeEnv(
+      ac,
+      start,
+      0.011 + Math.random() * 0.005,
+      0.025,
+      start + dur
+    );
+    osc.connect(bp).connect(env).connect(out);
+    osc.start(start);
+    fm.start(start);
+    osc.stop(start + dur + 0.02);
+    fm.stop(start + dur + 0.02);
+    offset += dur + 0.09 + Math.random() * 0.07;
+  }
+}
+
+function scheduleGull(): void {
+  if (
+    gullTimer !== null ||
+    !gullsWanted ||
+    !unlocked ||
+    muted ||
+    isHidden() ||
+    !ctx ||
+    ctx.state === 'closed'
+  ) {
+    return;
+  }
+  const delayMs = 4000 + Math.random() * 7000;
+  gullTimer = setTimeout(() => {
+    gullTimer = null;
+    if (
+      !gullsWanted ||
+      !unlocked ||
+      muted ||
+      isHidden() ||
+      !ctx ||
+      ctx.state === 'closed'
+    ) {
+      return;
+    }
+    if (ctx.state === 'running') playGullCall(ctx);
+    scheduleGull();
+  }, delayMs);
+}
+
 function syncState(): void {
   if (!ctx || ctx.state === 'closed') return;
   if (muted || isHidden()) {
     stopSeaNodes();
+    clearGullTimer();
     if (ctx.state === 'running') void ctx.suspend().catch(() => {});
     return;
   }
   if (unlocked) {
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     if (seaWanted && !activeSea) startSeaNodes(ctx);
+    if (gullsWanted && gullTimer === null) scheduleGull();
   }
 }
 
@@ -197,6 +290,9 @@ export function unlockAudio(): void {
   if (!ctx || ctx.state === 'closed') {
     ctx = new globalThis.AudioContext();
     noiseBuf = null;
+    lastPipNervous = -Infinity;
+    lastPipCheer = -Infinity;
+    lastSurfHiss = -Infinity;
   }
   if (!visibilityBound && typeof document !== 'undefined') {
     visibilityBound = true;
@@ -453,4 +549,169 @@ export function win(): void {
     tone(ac, freq, freq, start, dur, 0.17);
     tone(ac, freq * 2.756, freq * 2.756, start, dur * 0.35, 0.045);
   });
+}
+
+// Short Animal-Crossing-style formant vocal blip for Pip's gibberish syllables.
+function pipBlip(
+  ac: AudioContext,
+  start: number,
+  f0: number,
+  f1: number,
+  dur: number,
+  formant: number,
+  peak = 0.14
+): void {
+  const voice = ac.createOscillator();
+  voice.type = 'sawtooth';
+  voice.frequency.setValueAtTime(f0, start);
+  if (f1 !== f0) {
+    voice.frequency.exponentialRampToValueAtTime(f1, start + dur * 0.88);
+  }
+  const bp = makeFilter(ac, 'bandpass', formant, start, 2.8);
+  const env = makeEnv(ac, start, peak, 0.009, start + dur);
+  voice.connect(bp).connect(env).connect(ac.destination);
+  voice.start(start);
+  voice.stop(start + dur + 0.015);
+
+  // Soft fundamental sine keeps each syllable warm and round.
+  tone(ac, f0, f1, start, dur, peak * 0.38, 0.008);
+}
+
+export function pipHop(): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const v = 0.94 + Math.random() * 0.12;
+  const t = ac.currentTime;
+  pipBlip(ac, t, 470 * v, 710 * v, 0.075, 1580 * v, 0.14);
+}
+
+export function pipNervous(): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (t - lastPipNervous < 2.5) return;
+  lastPipNervous = t;
+  const v = 0.94 + Math.random() * 0.12;
+  pipBlip(ac, t, 530 * v, 465 * v, 0.065, 1340 * v, 0.12);
+  pipBlip(ac, t + 0.08, 450 * v, 355 * v, 0.082, 1080 * v, 0.125);
+}
+
+export function pipCheer(): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (t - lastPipCheer < 1.5) return;
+  lastPipCheer = t;
+  const v = 0.94 + Math.random() * 0.12;
+  const syllables: readonly (readonly [number, number, number])[] =
+    Math.random() < 0.5
+      ? [
+          [510, 610, 1550],
+          [615, 725, 1780],
+          [730, 875, 2020],
+        ]
+      : [
+          [490, 565, 1500],
+          [580, 665, 1680],
+          [675, 770, 1880],
+          [760, 900, 2100],
+        ];
+  let offset = 0;
+  for (let i = 0; i < syllables.length; i++) {
+    const syl = syllables[i];
+    if (!syl) continue;
+    const [f0, f1, form] = syl;
+    const dur = i === syllables.length - 1 ? 0.088 : 0.066;
+    pipBlip(ac, t + offset, f0 * v, f1 * v, dur, form * v, 0.13);
+    offset += dur + 0.014;
+  }
+}
+
+export function pipYelp(): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const v = 0.95 + Math.random() * 0.1;
+  const t = ac.currentTime;
+  const dur = 0.24;
+  const osc = ac.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(740 * v, t);
+  osc.frequency.exponentialRampToValueAtTime(930 * v, t + 0.038);
+  osc.frequency.exponentialRampToValueAtTime(400 * v, t + dur);
+  const bp = makeFilter(ac, 'bandpass', 2100 * v, t, 2.6);
+  bp.frequency.exponentialRampToValueAtTime(1120 * v, t + dur);
+  const env = makeEnv(ac, t, 0.15, 0.012, t + dur);
+  osc.connect(bp).connect(env).connect(ac.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+
+  tone(ac, 740 * v, 400 * v, t, dur, 0.055, 0.012);
+}
+
+export function pipWin(): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const v = 0.95 + Math.random() * 0.1;
+  const t = ac.currentTime;
+  const notes: readonly (readonly [number, number, number, number])[] = [
+    [520, 560, 0.068, 1520],
+    [650, 695, 0.068, 1740],
+    [775, 830, 0.072, 1940],
+    [660, 710, 0.065, 1780],
+    [880, 990, 0.092, 2180],
+  ];
+  let offset = 0;
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    if (!n) continue;
+    const [f0, f1, dur, form] = n;
+    pipBlip(ac, t + offset, f0 * v, f1 * v, dur, form * v, 0.14);
+    offset += dur + 0.018;
+  }
+}
+
+export function gullsStart(): void {
+  gullsWanted = true;
+  if (!unlocked || muted || isHidden() || !ctx || ctx.state === 'closed') {
+    return;
+  }
+  syncState();
+  scheduleGull();
+}
+
+export function gullsStop(): void {
+  gullsWanted = false;
+  clearGullTimer();
+}
+
+export function surfHiss(intensity: number): void {
+  const ac = readyCtx();
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (t - lastSurfHiss < 0.4) return;
+  lastSurfHiss = t;
+  const s = clamp01(intensity);
+  const dur = 0.6 + s * 0.6;
+  noise(
+    ac,
+    'bandpass',
+    950 + s * 1900,
+    340 + s * 280,
+    0.85,
+    t,
+    dur,
+    0.045 + s * 0.14,
+    0.11
+  );
+  noise(
+    ac,
+    'highpass',
+    2200 + s * 1400,
+    900,
+    0.7,
+    t + 0.02,
+    dur * 0.75,
+    0.015 + s * 0.055,
+    0.09
+  );
 }

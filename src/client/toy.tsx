@@ -37,8 +37,15 @@ import {
   bucket,
   crumble,
   fail,
+  gullsStart,
+  gullsStop,
   isMuted,
   pat,
+  pipCheer,
+  pipHop,
+  pipNervous,
+  pipWin,
+  pipYelp,
   pourStart,
   pourStop,
   seaLevel,
@@ -46,6 +53,7 @@ import {
   seaStop,
   setMuted,
   splash,
+  surfHiss,
   unlockAudio,
   wave,
   win,
@@ -235,6 +243,7 @@ export const Toy = () => {
     const on = { signal: ac.signal };
     document.addEventListener('pointerdown', unlockAudio, on);
     seaStart(); // plays once the first tap unlocks audio
+    gullsStart();
     seaLevel(0.15);
 
     const pointer = { down: false, x: 0, z: 0, valid: false };
@@ -280,6 +289,7 @@ export const Toy = () => {
           if (changed) {
             pat();
             beach.hop();
+            pipHop();
           }
         } else if (g.tool === 'bucket') {
           changed =
@@ -406,6 +416,7 @@ export const Toy = () => {
     // Pip's mood follows the phase, the rogue wave and how close the water gets. A wave that
     // reached the castle and left the flag dry earns a cheer.
     let cheerUntil = 0;
+    let lastMood: Mood = 'idle';
     let nearThisWave = false;
     let lastWave = 0;
     const waterNear = (w: World): boolean => {
@@ -497,6 +508,9 @@ export const Toy = () => {
             const t = r.ticks;
             if (t % C.period === WAVE_SOUND_AT)
               wave(0.45 + (0.55 * t) / TIDE_TICKS);
+            // the wash running up the sand once the wave has broken
+            if (t % C.period === WAVE_SOUND_AT + 25)
+              surfHiss(0.35 + (0.65 * t) / TIDE_TICKS);
             if (t === C.rogueTick - ROGUE_WARNING) {
               // the warning: a rumble out at sea and a tremor, then two seconds to brace
               wave(0.25);
@@ -554,7 +568,16 @@ export const Toy = () => {
       const frac = acc / (1000 / TPS);
       const sea = live ? forcingAt(C, live.ticks) : calm(C, buildTick);
       beach.setOneFingerOrbit(!dragTool() || !canAct);
-      beach.mood(moodOf(g, now));
+      const mood = moodOf(g, now);
+      if (mood !== lastMood) {
+        // Pip says something each time the mood turns
+        if (mood === 'nervous' || mood === 'brace') pipNervous();
+        else if (mood === 'cheer') pipCheer();
+        else if (mood === 'wet') pipYelp();
+        else if (mood === 'win') pipWin();
+        lastMood = mood;
+      }
+      beach.mood(mood);
       beach.tideMark(g.phase === 'build' ? C.maxLevel : null);
       beach.draw(live ? live.world : g.world, now / 1000, {
         level: sea.level,
@@ -577,6 +600,7 @@ export const Toy = () => {
       ac.abort();
       pourStop();
       seaStop();
+      gullsStop();
       beach.dispose();
     };
   }, []);
