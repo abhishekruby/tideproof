@@ -37,9 +37,9 @@ After playing, the button becomes "YOUR CASTLE: 23.4 s · #41 → See the beach"
 │  ═══════════════════════  ≈≈≈≈≈≈≈≈≈≈  │  ← sea waits on the right
 │  ▓▓▓▓▓▓▓▓▓▓ beach floor ▓▓▓▓▓▓▓▓▓▓▓▓  │
 │                                       │
-│  💡 "Pat sand to make it tough 🖐️"    │  ← contextual hint (first run)
+│  💡 "Tap to stack bucket towers 🏰"   │  ← contextual hint (first run)
 ├───────────────────────────────────────┤
-│ [🪣 Pour] [🖐 Pat] [⛏ Dig] [🪵 Item] [🚩]│  ← tool bar (one active)
+│ [🏰 Bucket] [🪣 Pour] [⛏ Dig] [🪵 Item] [🚩]│  ← tool bar (one active)
 │ ┌───────────────────────────────────┐ │
 │ │      BRING THE TIDE  🌊           │ │  ← disabled until the flag is planted
 │ └───────────────────────────────────┘ │

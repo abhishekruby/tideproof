@@ -25,6 +25,7 @@ nvm use
 ## Useful commands
 | Command | What it does |
 |---|---|
+| `npm run toy` | Local M1 toy (no Reddit). Prints a Network URL; open it + `/toy.html` on a phone on the same Wi-Fi. `/audio-test.html` plays each sound on its own, `/fx-test.html` fires each particle effect |
 | `npm run dev` | Playtest on Reddit with live reload |
 | `npm run build` | Production build |
 | `npm run test:types` | Type-check |
