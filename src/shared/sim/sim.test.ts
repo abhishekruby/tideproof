@@ -10,7 +10,7 @@ import {
   TIDE_TICKS,
   type Conditions,
 } from './tide.ts';
-import { applyTool, plantFlag, type Action } from './tools.ts';
+import { applyTool, plantFlag, sandSpent, type Action } from './tools.ts';
 
 // Fixture builds, made the way a player makes them, then settled by the calm sea.
 const make = (draw: (w: World) => void): Build => {
@@ -156,16 +156,28 @@ void test('defence cannot spend more sand than the day allows', () => {
   assert.ok(r.budget >= 0 && r.budget <= before);
 });
 
+void test('digging moves sand instead of deleting it, and costs nothing', () => {
+  const w = createBeach(C.startLevel);
+  applyTool(w, 'bucket', 30, 32, 1e9);
+  const spent = sandSpent(w);
+  const floor = w.ground[32 * 84 + 20] ?? 0;
+  for (let k = 0; k < 20; k++) applyTool(w, 'dig', 20, 32, 0);
+  assert.equal(sandSpent(w), spent);
+  assert.ok(
+    (w.ground[32 * 84 + 20] ?? 0) < floor,
+    'the hole goes into the beach'
+  );
+  assert.ok((w.sand[32 * 84 + 22] ?? 0) > 0, 'the dug sand lands on the rim');
+});
+
 void test('a build without a flag scores nothing', () => {
   assert.equal(ticks('noFlag'), 0);
 });
 
 void test('a wrong-sized build is rejected', () => {
+  const ten = new Int32Array(10);
   assert.throws(() =>
-    createRun(
-      { sand: new Int32Array(10), hard: new Int32Array(10), flag: 0 },
-      C
-    )
+    createRun({ sand: ten, hard: ten, ground: ten, flag: 0 }, C)
   );
 });
 

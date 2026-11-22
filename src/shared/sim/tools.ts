@@ -1,4 +1,4 @@
-import { top, UNIT, X, Z, type World } from './beach.ts';
+import { groundAt, top, UNIT, X, Z, type World } from './beach.ts';
 
 // Build and defence tools. Shared, so the server replays defence actions exactly as the client did.
 export type Tool = 'bucket' | 'pour' | 'dig';
@@ -9,7 +9,8 @@ const RIM_R2 = 9; // cells further out than this are the rim
 const TOWER = 12 * UNIT;
 const MERLON = 2 * UNIT; // battlements: every other rim cell stands taller
 const POUR = UNIT + (UNIT >> 1); // sand added at the centre per pour tick
-const DIG = 2 * UNIT;
+const DIG = UNIT; // dug per tick at the centre of the spade
+const DIG_FLOOR = 3 * UNIT; // how far below the beach a hole can go
 
 const inside = (x: number, z: number): boolean =>
   x >= 0 && x < X && z >= 0 && z < Z;
@@ -72,17 +73,59 @@ export const applyTool = (
     }
     return spent;
   }
-  // dig: lowers the sand around the tap; the sand is gone, not refunded
+  return dig(w, x, z);
+};
+
+// Digging moves sand, it doesn't delete it: the hole goes into castle sand and then the beach
+// itself, and what comes out is thrown onto a rim around the hole. Moats fill with seawater.
+const dig = (w: World, x: number, z: number): number => {
+  let moved = 0;
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
       if (!inside(x + dx, z + dz)) continue;
       const i = (z + dz) * X + x + dx;
-      const n = Math.min(w.sand[i], dx === 0 && dz === 0 ? DIG : DIG >> 1);
-      w.sand[i] -= n;
+      let n = dx === 0 && dz === 0 ? DIG : DIG >> 1;
+      const fromSand = Math.min(w.sand[i], n);
+      w.sand[i] -= fromSand;
       if (w.hard[i] > w.sand[i]) w.hard[i] = w.sand[i];
+      n -= fromSand;
+      const fromBeach = Math.min(
+        n,
+        Math.max(0, w.ground[i] - (groundAt(x + dx) - DIG_FLOOR))
+      );
+      w.ground[i] -= fromBeach;
+      moved += fromSand + fromBeach;
     }
   }
+  // throw it evenly onto the ring of cells just outside the spade
+  const ring: number[] = [];
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (
+        (dx === -2 || dx === 2 || dz === -2 || dz === 2) &&
+        inside(x + dx, z + dz)
+      ) {
+        ring.push((z + dz) * X + x + dx);
+      }
+    }
+  }
+  if (ring.length === 0) return 0;
+  const share = Math.floor(moved / ring.length);
+  let rest = moved - share * ring.length;
+  for (const i of ring) {
+    w.sand[i] += share + (rest > 0 ? 1 : 0);
+    if (rest > 0) rest--;
+  }
   return 0;
+};
+
+// Sand the player has added to the beach: what's on it, minus anything dug out of the beach
+// itself (digging moves sand around, it doesn't cost any).
+export const sandSpent = (w: World): number => {
+  let n = 0;
+  for (let i = 0; i < w.sand.length; i++)
+    n += w.sand[i] + w.ground[i] - groundAt(i % X);
+  return Math.max(0, n);
 };
 
 // Plants the flag on the highest flat, dry spot near the tap, so "on top of the castle" just works

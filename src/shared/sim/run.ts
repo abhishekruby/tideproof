@@ -1,10 +1,25 @@
-import { createBeach, N, top, UNIT, WS, X, Z, type World } from './beach.ts';
+import {
+  createBeach,
+  groundAt,
+  N,
+  top,
+  UNIT,
+  WS,
+  X,
+  Z,
+  type World,
+} from './beach.ts';
 import { step } from './step.ts';
 import { calm, forcingAt, TIDE_TICKS, TPS, type Conditions } from './tide.ts';
-import { applyTool, sandUsed, type Action } from './tools.ts';
+import { applyTool, sandSpent, sandUsed, type Action } from './tools.ts';
 
 // What the player hands over when they call the tide: their sand and where the flag stands.
-export type Build = { sand: Int32Array; hard: Int32Array; flag: number };
+export type Build = {
+  sand: Int32Array;
+  hard: Int32Array;
+  ground: Int32Array; // the beach floor after digging
+  flag: number;
+};
 
 export type Run = {
   world: World;
@@ -27,6 +42,7 @@ const MAX_FLAG_DROP = 3 * UNIT;
 export const buildOf = (w: World): Build => ({
   sand: w.sand.slice(),
   hard: w.hard.slice(),
+  ground: w.ground.slice(),
   flag: w.flag,
 });
 
@@ -35,7 +51,11 @@ export const createRun = (
   c: Conditions,
   actions: readonly Action[] = []
 ): Run => {
-  if (build.sand.length !== N || build.hard.length !== N) {
+  if (
+    build.sand.length !== N ||
+    build.hard.length !== N ||
+    build.ground.length !== N
+  ) {
     throw new Error(`build must have ${N} cells`);
   }
   const world = createBeach(c.startLevel);
@@ -43,6 +63,9 @@ export const createRun = (
     const s = Math.max(0, build.sand[i]);
     world.sand[i] = s;
     world.hard[i] = Math.min(s, Math.max(0, build.hard[i]));
+    // the beach can be dug into, never raised (sand goes on top as sand)
+    const g = groundAt(i % X);
+    world.ground[i] = Math.min(g, Math.max(0, build.ground[i]));
   }
   world.flag = build.flag >= 0 && build.flag < N ? build.flag : -1;
   // the sea starts calm and settled around the castle
@@ -56,7 +79,7 @@ export const createRun = (
     conditions: c,
     actions,
     next: 0,
-    budget: Math.max(0, c.budget - sandUsed(world.sand)),
+    budget: Math.max(0, c.budget - sandSpent(world)),
     ticks: 0,
     over: false,
     survived: false,
