@@ -81,6 +81,7 @@ type Ui = {
   sand: number; // 0..1 left
   ticks: number;
   survived: boolean;
+  rogueSoon: boolean;
 };
 type MedalInfo = {
   ticks: number;
@@ -89,6 +90,7 @@ type MedalInfo = {
 };
 
 const UNDO_LIMIT = 10;
+const ROGUE_WARNING = 2 * TPS; // ticks of warning before the rogue wave lands
 const OUTRO_MS = 1300;
 const PX = 6; // overlay pixels per particle unit
 // Ticks into each wave cycle when its crest reaches the castle (sound starts a little early).
@@ -141,6 +143,11 @@ const uiOf = (g: Game): Ui => ({
   sand: sandLeft(g) / C.budget,
   ticks: g.run?.ticks ?? 0,
   survived: g.run?.survived ?? false,
+  rogueSoon:
+    g.phase === 'tide' &&
+    C.rogueTick >= 0 &&
+    (g.run?.ticks ?? 0) >= C.rogueTick - ROGUE_WARNING &&
+    (g.run?.ticks ?? 0) < C.rogueTick,
 });
 
 const INITIAL_UI: Ui = {
@@ -155,6 +162,7 @@ const INITIAL_UI: Ui = {
   sand: 1,
   ticks: 0,
   survived: false,
+  rogueSoon: false,
 };
 
 const seconds = (ticks: number): string => (ticks / TPS).toFixed(1);
@@ -164,15 +172,23 @@ const nextMedal = (ticks: number): MedalInfo | null =>
   MEDALS.find((m) => ticks < m.ticks) ?? null;
 
 const hintFor = (ui: Ui): string => {
+  if (ui.phase === 'tide' && ui.rogueSoon)
+    return 'Rogue wave incoming! Brace the front wall!';
   if (ui.phase === 'tide') {
     return ui.replay
       ? 'Replay'
       : 'Defend! Tap to patch your walls with the sand you kept';
   }
   if (ui.phase !== 'build') return '';
-  if (!ui.built) return 'Tap the beach to set down a bucket tower';
+  if (!ui.built)
+    return 'Tap to set down a bucket tower. The shimmer is peak tide';
   if (!ui.hasFlag) return 'Stack towers, then plant your flag on top';
   return 'Keep some sand to defend with, then bring the tide!';
+};
+
+// A short buzz on phones that support it (Android); silently nothing elsewhere.
+const buzz = (ms: number): void => {
+  if ('vibrate' in navigator) navigator.vibrate(ms);
 };
 
 const easeInOut = (t: number): number =>
@@ -257,6 +273,7 @@ export const Toy = () => {
             applyTool(g.world, 'bucket', pointer.x, pointer.z, sandLeft(g)) > 0;
           if (changed) {
             bucket();
+            buzz(15);
             beach.bucketDrop(pointer.x, pointer.z);
             puffAt(pointer.x, pointer.z, g.world, 'sand', 12);
           }
@@ -276,6 +293,7 @@ export const Toy = () => {
           z: pointer.z,
         });
         bucket();
+        buzz(15);
         beach.bucketDrop(pointer.x, pointer.z);
         puffAt(pointer.x, pointer.z, g.run.world, 'sand', 12);
       }
@@ -362,6 +380,15 @@ export const Toy = () => {
     let last = performance.now();
     let acc = 0;
     let buildTick = 0;
+    let digClock = 0;
+
+    // Digging: clods of sand fly off the spade, with a little scrape and buzz.
+    const digFx = (w: World) => {
+      if (++digClock % 5 !== 0) return;
+      puffAt(pointer.x, pointer.z, w, 'sand', 4);
+      buzz(6);
+      if (digClock % 15 === 0) crumble(0.12);
+    };
 
     const frame = (now: number) => {
       const dt = Math.min(now - last, 100);
@@ -384,21 +411,34 @@ export const Toy = () => {
         acc -= 1000 / TPS;
         const tool = g.tool === 'dig' ? 'dig' : 'pour';
         if (g.phase === 'build') {
-          if (holding)
+          if (holding) {
             applyTool(g.world, tool, pointer.x, pointer.z, sandLeft(g));
+            if (tool === 'dig') digFx(g.world);
+          }
           step(g.world, calm(C, buildTick++));
         } else if (g.phase === 'tide' && g.run) {
           const r = g.run;
-          if (holding)
+          if (holding) {
             g.actions.push({ tick: r.ticks, tool, x: pointer.x, z: pointer.z });
+            if (tool === 'dig') digFx(r.world);
+          }
           for (let s = g.fast ? 2 : 1; s > 0 && !r.over; s--) {
             advance(r);
             const t = r.ticks;
             if (t % C.period === WAVE_SOUND_AT)
               wave(0.45 + (0.55 * t) / TIDE_TICKS);
+            if (t === C.rogueTick - ROGUE_WARNING) {
+              // the warning: a rumble out at sea and a tremor, then two seconds to brace
+              wave(0.25);
+              fx.shake(0.3);
+              buzz(60);
+              setUi(uiOf(g));
+            }
+            if (t === C.rogueTick) setUi(uiOf(g));
             if (t === C.rogueTick + WAVE_SOUND_AT) {
               wave(1);
               fx.shake(0.9);
+              buzz(120);
             }
             if (t % 30 === 0) seaLevel(0.15 + (0.85 * t) / TIDE_TICKS);
             if (t % 6 === 0) erosionFx(r.world);
@@ -421,6 +461,7 @@ export const Toy = () => {
             else {
               fail();
               fx.shake(0.5);
+              buzz(90);
             }
             setUi(uiOf(g));
           }
@@ -443,6 +484,7 @@ export const Toy = () => {
       const frac = acc / (1000 / TPS);
       const sea = live ? forcingAt(C, live.ticks) : calm(C, buildTick);
       beach.setOneFingerOrbit(!dragTool() || !canAct);
+      beach.tideMark(g.phase === 'build' ? C.maxLevel : null);
       beach.draw(live ? live.world : g.world, now / 1000, {
         level: sea.level,
         amp: sea.amp,
@@ -500,6 +542,21 @@ export const Toy = () => {
     g.replay = true;
     g.phase = 'tide';
     beachRef.current?.focus(0);
+    sync();
+  };
+  // Back to building with the same castle, so a failure becomes a quick fix, not a rebuild.
+  const retry = () => {
+    const g = game.current;
+    if (!g.build) return;
+    const fresh = freshGame();
+    fresh.world.sand.set(g.build.sand);
+    fresh.world.hard.set(g.build.hard);
+    fresh.world.ground.set(g.build.ground);
+    fresh.world.flag = g.build.flag;
+    fresh.tool = g.tool === 'flag' ? 'bucket' : g.tool;
+    seaLevel(0.15);
+    beachRef.current?.resetView();
+    game.current = fresh;
     sync();
   };
   const buildAgain = () => {
@@ -573,9 +630,15 @@ export const Toy = () => {
                 ? 'The sea gave up first.'
                 : (FAIL_LINES[ui.ticks % FAIL_LINES.length] ?? '')
             }
-            next={goal ? `${goal.label} at ${seconds(goal.ticks)} s` : null}
-            onAgain={buildAgain}
+            next={
+              goal && !ui.survived
+                ? `${seconds(goal.ticks - ui.ticks)} s from ${goal.label}`
+                : null
+            }
+            againLabel="Tweak & retry"
+            onAgain={retry}
             onWatch={watchAgain}
+            onNew={buildAgain}
           />
         )}
         {ui.phase === 'build' && (

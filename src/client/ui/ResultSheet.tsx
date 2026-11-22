@@ -5,8 +5,10 @@ export type ResultSheetProps = {
   medal: 'bronze' | 'silver' | 'gold' | null;
   line: string;
   next: string | null;
+  againLabel: string; // e.g. "Tweak & retry"
   onAgain: () => void;
   onWatch: () => void;
+  onNew: () => void; // start over on a clean beach
 };
 
 type Medal = 'bronze' | 'silver' | 'gold';
@@ -162,8 +164,10 @@ export const ResultSheet = ({
   medal,
   line,
   next,
+  againLabel,
   onAgain,
   onWatch,
+  onNew,
 }: ResultSheetProps) => {
   return (
     <section
@@ -205,7 +209,7 @@ export const ResultSheet = ({
           onClick={onAgain}
           className="font-display min-h-[48px] flex-[1.35] rounded-full bg-gradient-to-b from-[#EE6A3E] to-[#E4572E] px-5 text-[16px] font-bold tracking-wide text-[#FFF8EC] shadow-[0_10px_22px_-8px_rgba(228,87,46,0.58)] ring-1 ring-white/25 ring-inset transition-transform duration-150 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:ring-offset-2 focus-visible:outline-none"
         >
-          Build again
+          {againLabel}
         </button>
         <button
           type="button"
@@ -215,6 +219,13 @@ export const ResultSheet = ({
           Watch again
         </button>
       </div>
+      <button
+        type="button"
+        onClick={onNew}
+        className="mx-auto mt-2 block min-h-[44px] px-4 text-[13px] font-semibold text-[#3A2A1F]/60 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none"
+      >
+        New beach
+      </button>
     </section>
   );
 };
