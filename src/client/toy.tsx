@@ -181,7 +181,7 @@ const hintFor = (ui: Ui): string => {
   }
   if (ui.phase !== 'build') return '';
   if (!ui.built)
-    return 'Tap to set down a bucket tower. The shimmer is peak tide';
+    return 'Tap to set down a bucket tower. The glowing line is high tide';
   if (!ui.hasFlag) return 'Stack towers, then plant your flag on top';
   return 'Keep some sand to defend with, then bring the tide!';
 };
@@ -390,7 +390,28 @@ export const Toy = () => {
       if (digClock % 15 === 0) crumble(0.12);
     };
 
+    // ?debug: frame rate and sim speed in the corner, for playtests on real phones
+    const debugEl = new URLSearchParams(location.search).has('debug')
+      ? document.body.appendChild(document.createElement('div'))
+      : null;
+    if (debugEl)
+      debugEl.style.cssText =
+        'position:fixed;left:6px;top:6px;z-index:99;font:12px monospace;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none';
+    let debugFrames = 0;
+    let debugStart = performance.now();
+    let debugTicks = 0;
+
     const frame = (now: number) => {
+      if (debugEl) {
+        debugFrames++;
+        if (now - debugStart > 500) {
+          const t = game.current.run?.ticks ?? buildTick;
+          debugEl.textContent = `${Math.round((debugFrames * 1000) / (now - debugStart))} fps · ${Math.round(((t - debugTicks) * 1000) / (now - debugStart))} ticks/s`;
+          debugFrames = 0;
+          debugStart = now;
+          debugTicks = t;
+        }
+      }
       const dt = Math.min(now - last, 100);
       acc += dt;
       last = now;
