@@ -199,7 +199,8 @@ function syncState(): void {
 }
 
 function readyCtx(): AudioContext | null {
-  if (!unlocked || muted || !ctx || ctx.state === 'closed') return null;
+  if (!unlocked || muted || isHidden() || !ctx || ctx.state === 'closed')
+    return null; // hidden: drop it, don't queue it for a burst on return
   syncState();
   return ctx;
 }

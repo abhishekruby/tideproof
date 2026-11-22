@@ -209,23 +209,39 @@ export const Hud = ({
 
         {phase === 'tide' && (
           <div className="flex flex-col items-start gap-1.5">
-            <div
-              role="progressbar"
-              aria-label="Tide progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={tidePct}
-              className={`pointer-events-auto inline-flex items-center gap-2.5 rounded-full py-1.5 pr-4 pl-2 ${GLASS}`}
-            >
-              <TideRing progress={tide} />
-              <div className="flex items-baseline gap-1">
-                <span className="font-display text-[28px] leading-none font-bold tracking-tight tabular-nums">
-                  {time}
-                </span>
-                <span className="font-display text-sm font-semibold text-[#3A2A1F]/60">
-                  s
-                </span>
+            <div className="flex items-center gap-2">
+              <div
+                role="progressbar"
+                aria-label="Tide progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={tidePct}
+                className={`pointer-events-auto inline-flex items-center gap-2.5 rounded-full py-1.5 pr-4 pl-2 ${GLASS}`}
+              >
+                <TideRing progress={tide} />
+                <div className="flex items-baseline gap-1">
+                  <span className="font-display text-[28px] leading-none font-bold tracking-tight tabular-nums">
+                    {time}
+                  </span>
+                  <span className="font-display text-sm font-semibold text-[#3A2A1F]/60">
+                    s
+                  </span>
+                </div>
               </div>
+              {/* defence sand: what's left to patch breaches with (empty label = replay) */}
+              {sandLabel && (
+                <div
+                  aria-label={`Sand left ${sandLabel}`}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 ${GLASS} ${
+                    sandPct === 0 ? 'opacity-55' : ''
+                  }`}
+                >
+                  <SandBucketMeter fill={sand} />
+                  <span className="font-display text-[14px] font-bold tabular-nums">
+                    {sandLabel}
+                  </span>
+                </div>
+              )}
             </div>
 
             {goal && (

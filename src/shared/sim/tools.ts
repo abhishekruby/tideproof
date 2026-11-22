@@ -52,6 +52,11 @@ const bucketPlan = (
   return cost;
 };
 
+// What a bucket at this cell would cost now (0 = nothing to add), so the client can say "not
+// enough sand" instead of faking a drop.
+export const bucketCost = (w: World, x: number, z: number): number =>
+  inside(x, z) ? bucketPlan(w, x, z, false) : 0;
+
 // Applies a tool at a cell if the budget covers it. Returns the sand spent (0 if nothing happened).
 export const applyTool = (
   w: World,
