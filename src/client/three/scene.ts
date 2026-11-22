@@ -255,6 +255,10 @@ const shoreTint = (h: number, out: THREE.Color): void => {
   out.copy(SAND_WET).lerp(SAND_FLOOR, THREE.MathUtils.smoothstep(h, 4.5, 7.6));
 };
 const c0 = new THREE.Color();
+const smoothstepJs = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   // Phones and laptops share weak GPUs: no MSAA, plain shadow filtering, and a resolution that
@@ -380,18 +384,57 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   // the simulated sea: clear in the shallows, deep teal further out, foam where it runs fast;
   // vertex alpha fades it out at the waterline instead of a hard edge
   const waterGeo = gridGeometry(4);
-  const water = new THREE.Mesh(
-    waterGeo,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      roughness: 0.06,
-      metalness: 0,
-      normalMap: waterNormal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-    })
-  );
+  const waterFoam = new Float32Array(RX * RZ);
+  waterGeo.setAttribute('foam', new THREE.BufferAttribute(waterFoam, 1));
+  const waterMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.06,
+    metalness: 0,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+  });
+  // Whitewater: per-vertex foam (where water is rushing in, and the thin leading edge) is drawn
+  // per pixel through drifting noise, so a wave arrives as a ragged white front, not a pane.
+  const foamUniforms = { uTime: { value: 0 } };
+  waterMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, foamUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float foam; varying float vFoamW; varying vec2 vWXZ;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vFoamW = foam;
+        vWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime; varying float vFoamW; varying vec2 vWXZ;
+        float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+                     mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float fn = vnoise(vWXZ * 0.9 + vec2(uTime * 0.7, uTime * 0.2)) * 0.6
+          + vnoise(vWXZ * 2.7 - vec2(uTime * 0.5, -uTime * 0.9)) * 0.4;
+        float lace = smoothstep(1.05 - vFoamW, 1.3 - vFoamW, fn + 0.25);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.97), lace);
+        diffuseColor.a = max(diffuseColor.a, lace * 0.92);`
+      );
+  };
+  const water = new THREE.Mesh(waterGeo, waterMat);
   water.receiveShadow = true;
   scene.add(water);
 
@@ -611,6 +654,8 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   // Water surface per cell, averaged over its wet neighbours: a smooth sheet instead of a film
   // that copies every bump of sand underneath. NaN = no water nearby.
   const sea = new Float32Array(N);
+  const slowDepth = new Float32Array(N);
+  const rise = new Float32Array(N);
   const smoothSea = (w: World): void => {
     for (let z = 0; z < Z; z++) {
       for (let x = 0; x < X; x++) {
@@ -671,6 +716,15 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       shown[i] = next;
     }
     smoothSea(w);
+    // how fast each cell's water is rising (a wave arriving), against a slow average
+    const kSlow = 1 - Math.exp(-3 * dt);
+    for (let i = 0; i < N; i++) {
+      const d = (w.water[i] ?? 0) / WS / UNIT;
+      const sl = dt === 0 ? d : (slowDepth[i] ?? d); // first frame: no surge
+      rise[i] = d - sl;
+      slowDepth[i] = sl + (d - sl) * kSlow;
+    }
+    const lv = swell.level / UNIT;
 
     for (let rz = 0; rz < RZ; rz++) {
       const z = clampZ(rz - MARGIN);
@@ -712,11 +766,22 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
             ? 0
             : smooth - h
           : wd / WS / UNIT;
+        // The sim's near-shore waves are gentle; drawn 2.2× taller over water that is deep at
+        // rest, so swells read as swells. (Display only, and never below the sand.)
+        const rest = Math.max(0, lv - h);
+        const lift = 1.2 * smoothstepJs(0.3, 1.5, rest);
+        const surface = Number.isNaN(smooth)
+          ? smooth
+          : Math.max(h + 0.03, smooth + (smooth - lv) * lift);
+        // whitewater: water arriving (depth rising), the thin leading edge, fast flow
+        const rising = Math.min(1, Math.max(0, (rise[i] ?? 0) * 1.6));
+        const surfZone = 1 - smoothstepJs(2, 4.5, rest);
         if (Number.isNaN(smooth) || edge <= 0) {
           waterPos.setY(v, h - 0.6); // dry and away from the water: hidden under the sand
           waterCol.setXYZW(v, SEA_SHALLOW.r, SEA_SHALLOW.g, SEA_SHALLOW.b, 0);
+          waterFoam[v] = 0;
         } else if (world > 0) {
-          waterPos.setY(v, smooth);
+          waterPos.setY(v, surface);
           // the same depth colouring as the ocean's shader, so the two waters can't be told apart
           const t = Math.min(1, Math.max(0, world / 3.2));
           const shallow = 1 - t * t * (3 - 2 * t);
@@ -728,18 +793,23 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
               (w.fb[i] ?? 0)) /
             WS;
           const foam = Math.min(1, Math.max(0, flow / 12 - 0.15));
-          c.lerp(FOAM, foam * 0.85);
+          c.lerp(FOAM, foam * 0.4);
           // clear where it's shallow, so the wet sand shows through
-          const a = Math.min(1, 1 - 0.7 * shallow + foam * 0.6);
+          const a = Math.min(1, 1 - 0.7 * shallow + foam * 0.4);
           waterCol.setXYZW(v, c.r, c.g, c.b, a * edge);
+          const thin = Math.max(0, 1 - world / 0.35) * 0.55;
+          waterFoam[v] =
+            Math.min(1, Math.max(rising * surfZone, thin, foam)) * edge;
         } else {
-          // a dry cell beside water: the waterline, fully faded
-          waterPos.setY(v, smooth);
+          // a dry cell beside water: the waterline, faded, with a lace of foam
+          waterPos.setY(v, surface);
           waterCol.setXYZW(v, FOAM.r, FOAM.g, FOAM.b, 0);
+          waterFoam[v] = 0.6 * edge;
         }
       }
     }
     sandCol.needsUpdate = true;
+    waterGeo.getAttribute('foam').needsUpdate = true;
     waterPos.needsUpdate = true;
     waterCol.needsUpdate = true;
     // the sand's shape only needs re-uploading and re-lighting when it moved
@@ -757,6 +827,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     if (u.uCycles) u.uCycles.value = swell.cycles;
     if (u.uTime) u.uTime.value = seconds;
     waterNormal.offset.set(seconds * 0.018, seconds * 0.011); // drifting ripples
+    foamUniforms.uTime.value = seconds;
 
     const f = pip;
     flag.setVisible(f >= 0);
