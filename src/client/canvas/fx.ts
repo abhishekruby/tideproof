@@ -34,7 +34,8 @@ type Particle = {
 const MAX_PARTICLES = 400;
 const TRAUMA_DECAY_PER_SEC = 1 / 0.4;
 const MAX_SHAKE_CELLS = 3;
-const SAND_COLORS = ['#F3D596', '#E8C27A', '#D6A95F', '#C4944C', '#B98B4E'];
+// matched to the photo sand on the beach, so flying grains read as the same stuff
+const SAND_COLORS = ['#D9BC92', '#C8A678', '#B89466', '#A88559', '#E2C9A3'];
 const SPARK_COLORS = ['#FFD36B', '#E4572E'];
 
 const rand = (min: number, max: number): number =>
@@ -87,9 +88,9 @@ export const createFx = (overlay: HTMLCanvasElement): Fx => {
           y: y + rand(-0.4, 0.4),
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          size: rand(0.5, 1.2),
+          size: rand(0.25, 0.6),
           age: 0,
-          life: rand(0.5, 0.9),
+          life: rand(0.45, 0.8),
           color: pick(SAND_COLORS, '#E8C27A'),
           angle: rand(0, Math.PI * 2),
           spin: rand(-6, 6),
@@ -216,12 +217,10 @@ export const createFx = (overlay: HTMLCanvasElement): Fx => {
 
       ctx.fillStyle = p.color;
       if (p.kind === 'sand') {
-        ctx.globalAlpha = alpha;
-        ctx.save();
-        ctx.translate(sx, sy);
-        ctx.rotate(p.angle);
-        ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
-        ctx.restore();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sz * 0.5, 0, Math.PI * 2);
+        ctx.fill();
       } else if (p.kind === 'foam') {
         ctx.globalAlpha = alpha * alpha * p.phase;
         ctx.beginPath();

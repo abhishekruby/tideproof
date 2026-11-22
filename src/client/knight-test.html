@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tideproof — Pip the Knight Test</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f6c89f;
+        font-family: system-ui, -apple-system, sans-serif;
+        color: #3a2a1f;
+      }
+      #scene {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #bar {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 14px;
+        max-width: calc(100vw - 24px);
+        border-radius: 20px;
+        background: rgba(255, 248, 236, 0.84);
+        border: 1px solid rgba(58, 42, 31, 0.14);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 10px 26px -10px rgba(58, 42, 31, 0.28);
+      }
+      button {
+        min-height: 40px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1.5px solid rgba(58, 42, 31, 0.2);
+        background: #fff8ec;
+        color: #3a2a1f;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button[aria-pressed='true'] {
+        background: #3a2a1f;
+        color: #fff8ec;
+        border-color: #3a2a1f;
+      }
+      #btn-hop {
+        background: #e4572e;
+        color: #fff8ec;
+        border-color: #e4572e;
+      }
+      #label {
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: rgba(255, 248, 236, 0.8);
+        border: 1px solid rgba(58, 42, 31, 0.14);
+        backdrop-filter: blur(8px);
+        font-size: 13px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="label">Pip — Mood: idle (faces +X sea)</div>
+    <div id="bar">
+      <button type="button" data-mood="idle" aria-pressed="true">Idle</button>
+      <button type="button" data-mood="nervous" aria-pressed="false">Nervous</button>
+      <button type="button" data-mood="brace" aria-pressed="false">Brace</button>
+      <button type="button" data-mood="cheer" aria-pressed="false">Cheer</button>
+      <button type="button" data-mood="wet" aria-pressed="false">Wet</button>
+      <button type="button" data-mood="win" aria-pressed="false">Win</button>
+      <button id="btn-hop" type="button">Hop</button>
+    </div>
+    <script type="module" src="./knight-test.ts"></script>
+  </body>
+</html>
