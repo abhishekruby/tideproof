@@ -30,7 +30,7 @@
 | Event | Sound |
 |---|---|
 | Pour | Soft granular hiss (loops while dragging) |
-| Pat | Muffled "thup" |
+| Bucket | Hollow "thunk" and a soft sandy slump |
 | Wave arrives | Rising whoosh followed by a crash |
 | Tower crumble | Short sandy collapse |
 | Flag wet / end | Sad slide-whistle (funny) or a triumphant bell if Tideproof |
@@ -41,7 +41,7 @@ Everything is muted until the first user tap, with a mute toggle in the corner. 
 | Gesture | Action |
 |---|---|
 | Drag with **Pour** | Drops dry sand under the finger (the stream width is a brush) |
-| Drag with **Pat** | Converts sand under the finger into packed sand (costs budget per cell converted) |
+| Tap with **Bucket** | Sets down a packed-sand tower with battlements; it stacks on what's below (costs budget per cell) |
 | Drag with **Dig** | Removes sand and refunds 50% |
 | Tap with **Flag** | Plants the flag on the nearest surface below the tap |
 | Tap **Undo** | Undoes the last stroke (up to 10) |
@@ -52,7 +52,7 @@ The canvas uses `touch-action: none` **only in expanded mode** (allowed). The in
 ## 6.5 Onboarding (first scored run only, contextual)
 1. Arrow plus ghost hand: "Drag to pour sand" (disappears after 50 grains are poured).
 2. After the first pile: "Wet sand holds steeper walls. The sea makes it wet." (the tooltip points at the waterline).
-3. When the budget is 40% used: "Pat sand to make it tough 🖐️".
+3. When the budget is 40% used: "Bucket towers are packed sand. They hold up far better 🏰".
 4. When the budget is 80% used and there's no flag: a pulsing flag button, "Plant your flag on top".
 5. During the first tide: "Your flag must stay dry. Watch!"
 

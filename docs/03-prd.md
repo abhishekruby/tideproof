@@ -36,17 +36,17 @@ Open post (inline splash: today's tide forecast)
 ### P0: must ship (nothing else matters if these aren't polished)
 | ID | Requirement |
 |---|---|
-| F1 | **Sand simulation.** Falling-sand grid with materials: dry sand, wet sand, packed sand, water, bedrock, flag, plus today's special item. Deterministic. |
-| F2 | **Build tools.** Pour (a finger drag drops dry sand), Pat (turns sand under the finger into packed sand and costs budget), Dig (removes sand and refunds 50%), Undo (last stroke). A sand budget meter. |
-| F3 | **Flag.** The player must plant exactly one flag before the tide. The flag falls if unsupported; it's "wet" when water touches it. |
-| F4 | **Tide.** A rising water level plus wave pulses from the right. Water erodes sand by material strength. A fixed number of ticks (about 30 s). |
+| F1 | **Sand simulation (v3, 3D).** A 3D beach stored as a height map: every patch of beach has a sand height, a packed (hard) part and a wetness; the sea is a shallow-water simulation on the same grid that runs up the beach. Waves wear walls away in chunks and loose sand slumps. Deterministic, integer-only. *(v3, 2026-11-22: replaced the 2D falling-sand side view after playtest feedback: "not engaging, looks dull, want 3D".)* |
+| F2 | **Build tools.** Bucket (tap: sets down a packed-sand tower with battlements, which stacks on whatever is below; costs budget per cell), Pour (a finger drag drops dry sand), Dig (removes sand and refunds 50%), Undo (last stroke). A sand budget meter. *(v2, 2026-11-22: Bucket replaced Pat. Pat only made blobs; the bucket makes real castles in 3–4 taps.)* |
+| F3 | **Flag.** The player must plant exactly one flag before the tide. The flag falls if unsupported; it's "wet" when water touches it (any of its 8 neighbours). A fall of more than 3 cells counts as a collapse. |
+| F4 | **Tide + live defence.** A rising sea plus growing waves rolling in from the sea side. Water erodes sand by strength. About 30 s. **During the tide the player defends:** sand kept back from the build can be used to patch breaches (bucket, pour) or dig channels. Every defence action is logged with its tick, and the server replays the log, so the score stays fair. |
 | F5 | **Daily conditions** come from the date seed: tide height, wave rhythm (gentle / choppy / rogue wave at time T), special item, sand budget. They're identical for everyone and shown before building. |
-| F6 | **Scoring.** Survival time = ticks until the flag is wet or falls; capped at the full tide ("Tideproof!"). Tie-break: sand left standing. **The server re-simulates every submitted build to compute the official score.** |
+| F6 | **Scoring.** The build first gets 1 s of calm sea to settle (untimed). Survival time = ticks until the flag is wet or falls; capped at the full tide ("Tideproof!"). Tie-break: sand left standing. **The server re-simulates every submitted build, plus its defence log, to compute the official score.** |
 | F7 | **One scored attempt per user per day.** Practice mode is unlimited and unscored, using the same conditions. |
-| F8 | **Result card.** Time, rank / percentile today, streak, buttons: Watch champion, See the beach, Practice, (Share). |
+| F8 | **Result card.** A bottom sheet that leaves the castle visible. Time and medal (🥉 10 s, 🥈 20 s, 🥇 Tideproof), rank / percentile today, streak, buttons: Watch champion, See the beach, Practice, (Share). When the flag gets wet, the view freezes and zooms to the flag before the sheet appears. |
 | F9 | **Daily post.** The scheduler creates "🏖️ Tideproof Day N: <tide name>" at 00:00 UTC. The post's day comes from postData, never the client clock. |
 | F10 | **Inline splash (tap-only).** Day number, tide forecast, today's best time, your status (played or not), a big "Build your castle" button. No drag gestures inline. |
-| F11 | **First-time onboarding.** Contextual hints during your first build ("Drag to pour sand", "Pat to make it strong", "Plant your flag on top"). No instruction screens. |
+| F11 | **First-time onboarding.** Contextual hints during your first build ("Tap to set down a bucket tower", "Drag to pour sand", "Plant your flag on top"). No instruction screens. |
 | F12 | **Audio.** Soft pour, pat, wave and crumble sounds. Muted until the first tap; a mute toggle; auto-mute on `visibilitychange`. |
 
 ### P1: makes it win (start after P0 is polished)
