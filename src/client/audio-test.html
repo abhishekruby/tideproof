@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tideproof — Audio Test</title>
+    <style>
+      :root {
+        --sky-top: #f6c89f;
+        --sky-bottom: #fbe7c6;
+        --ink: #3a2a1f;
+        --accent: #e4572e;
+        --card: #fff8ec;
+        --water: #3e8fb0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        color: var(--ink);
+        background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom));
+        display: grid;
+        place-items: center;
+        padding: 20px;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+        background: var(--card);
+        border: 2px solid var(--ink);
+        border-radius: 16px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 22px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      button {
+        min-height: 46px;
+        padding: 10px 14px;
+        font: inherit;
+        font-weight: 700;
+        color: var(--ink);
+        background: #fbe7c6;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 3px solid var(--water);
+        outline-offset: 2px;
+      }
+      button[aria-pressed='true'] {
+        background: var(--accent);
+        color: #fff8ec;
+      }
+      .slider-row {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px;
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: #fffdf7;
+      }
+      .slider-row label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--water);
+      }
+      #status {
+        margin: 0;
+        font-size: 13px;
+        min-height: 1.4em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Tideproof Audio</h1>
+        <button id="btn-mute" type="button" aria-pressed="false">
+          Sound: ON
+        </button>
+      </header>
+
+      <div class="grid">
+        <button id="btn-sea" type="button" aria-pressed="false">
+          Sea (start)
+        </button>
+        <button id="btn-pour" type="button" aria-pressed="false">
+          Pour (start)
+        </button>
+        <button id="btn-pat" type="button">Pat</button>
+        <button id="btn-bucket" type="button">Bucket</button>
+        <button id="btn-splash" type="button">Splash</button>
+        <button id="btn-wave" type="button">Wave</button>
+        <button id="btn-crumble" type="button">Crumble</button>
+        <button id="btn-fail" type="button">Fail</button>
+        <button id="btn-win" type="button">Win</button>
+      </div>
+
+      <div class="slider-row">
+        <label for="sea-level">
+          <span>Sea level</span>
+          <span id="sea-level-value">0.30</span>
+        </label>
+        <input
+          id="sea-level"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value="0.3"
+        />
+      </div>
+
+      <div class="slider-row">
+        <label for="wave-strength">
+          <span>Strength / Size (Wave, Splash, Crumble)</span>
+          <span id="wave-strength-value">0.70</span>
+        </label>
+        <input
+          id="wave-strength"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value="0.7"
+        />
+      </div>
+
+      <p id="status" aria-live="polite">
+        Tap any button to unlock and test audio.
+      </p>
+    </main>
+    <script type="module" src="./audio-test.ts"></script>
+  </body>
+</html>
