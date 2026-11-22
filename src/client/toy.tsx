@@ -3,7 +3,15 @@ import './fonts/fonts.css';
 
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBeach, N, UNIT, X, type World } from '../shared/sim/beach';
+import {
+  createBeach,
+  N,
+  top,
+  UNIT,
+  X,
+  Z,
+  type World,
+} from '../shared/sim/beach';
 import {
   advance,
   buildOf,
@@ -44,6 +52,7 @@ import {
 } from './audio';
 import { createFx } from './canvas/fx';
 import { createBeach3D, type Beach3D } from './three/scene';
+import type { Mood } from './three/knight';
 import { Dock, type Tool } from './ui/Dock';
 import { Hud } from './ui/Hud';
 import { ResultSheet } from './ui/ResultSheet';
@@ -110,7 +119,7 @@ const BUILD_TOOLS: { id: Tool; label: string }[] = [
   { id: 'bucket', label: 'Bucket' },
   { id: 'pour', label: 'Pour' },
   { id: 'dig', label: 'Dig' },
-  { id: 'flag', label: 'Flag' },
+  { id: 'flag', label: 'Pip' },
 ];
 const DEFEND_TOOLS = BUILD_TOOLS.filter((t) => t.id !== 'flag');
 
@@ -182,7 +191,8 @@ const hintFor = (ui: Ui): string => {
   if (ui.phase !== 'build') return '';
   if (!ui.built)
     return 'Tap to set down a bucket tower. The glowing line is high tide';
-  if (!ui.hasFlag) return 'Stack towers, then plant your flag on top';
+  if (!ui.hasFlag)
+    return 'Pip will stand on your highest tower. Tap Pip to choose a spot';
   return 'Keep some sand to defend with, then bring the tide!';
 };
 
@@ -267,7 +277,10 @@ export const Toy = () => {
         let changed = g.tool === 'pour' || g.tool === 'dig'; // these act while held
         if (g.tool === 'flag') {
           changed = plantFlag(g.world, pointer.x, pointer.z);
-          if (changed) pat();
+          if (changed) {
+            pat();
+            beach.hop();
+          }
         } else if (g.tool === 'bucket') {
           changed =
             applyTool(g.world, 'bucket', pointer.x, pointer.z, sandLeft(g)) > 0;
@@ -390,6 +403,42 @@ export const Toy = () => {
       if (digClock % 15 === 0) crumble(0.12);
     };
 
+    // Pip's mood follows the phase, the rogue wave and how close the water gets. A wave that
+    // reached the castle and left the flag dry earns a cheer.
+    let cheerUntil = 0;
+    let nearThisWave = false;
+    let lastWave = 0;
+    const waterNear = (w: World): boolean => {
+      const f = w.flag;
+      if (f < 0) return false;
+      const fx = f % X;
+      const fz = (f - fx) / X;
+      for (let z = Math.max(0, fz - 6); z <= Math.min(Z - 1, fz + 6); z++)
+        for (let x = Math.max(0, fx - 6); x <= Math.min(X - 1, fx + 6); x++)
+          if ((w.water[z * X + x] ?? 0) > 0) return true;
+      return false;
+    };
+    const moodOf = (g: Game, now: number): Mood => {
+      const r = g.run;
+      if (g.phase === 'build' || !r) return 'idle';
+      if (g.phase !== 'tide') return r.survived ? 'win' : 'wet';
+      const t = r.ticks;
+      if (
+        t >= C.rogueTick - ROGUE_WARNING &&
+        t < C.rogueTick + WAVE_SOUND_AT + 30
+      )
+        return 'brace';
+      if (waterNear(r.world)) nearThisWave = true;
+      const wave = Math.floor((t - WAVE_SOUND_AT - 45) / C.period);
+      if (wave !== lastWave) {
+        lastWave = wave;
+        if (nearThisWave && !r.over) cheerUntil = now + 900;
+        nearThisWave = false;
+      }
+      if (now < cheerUntil) return 'cheer';
+      return waterNear(r.world) ? 'nervous' : 'idle';
+    };
+
     // ?debug: frame rate and sim speed in the corner, for playtests on real phones
     const debugEl = new URLSearchParams(location.search).has('debug')
       ? document.body.appendChild(document.createElement('div'))
@@ -505,6 +554,7 @@ export const Toy = () => {
       const frac = acc / (1000 / TPS);
       const sea = live ? forcingAt(C, live.ticks) : calm(C, buildTick);
       beach.setOneFingerOrbit(!dragTool() || !canAct);
+      beach.mood(moodOf(g, now));
       beach.tideMark(g.phase === 'build' ? C.maxLevel : null);
       beach.draw(live ? live.world : g.world, now / 1000, {
         level: sea.level,
@@ -547,6 +597,13 @@ export const Toy = () => {
   };
   const bringTide = () => {
     const g = game.current;
+    // no spot chosen: Pip climbs the highest point of the castle
+    if (g.world.flag < 0) {
+      let best = 0;
+      for (let i = 1; i < N; i++)
+        if (top(g.world, i) > top(g.world, best)) best = i;
+      plantFlag(g.world, best % X, (best - (best % X)) / X);
+    }
     g.build = buildOf(g.world);
     g.actions = [];
     g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
@@ -672,7 +729,7 @@ export const Toy = () => {
             hint={hintFor(ui)}
             primary={{
               label: 'BRING THE TIDE',
-              disabled: !ui.hasFlag,
+              disabled: !ui.built && !ui.hasFlag,
               onClick: bringTide,
             }}
           />

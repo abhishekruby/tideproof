@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { N, UNIT, WS, X, Z, type World } from '../../shared/sim/beach';
-import { createFlag } from './flag';
+import { createKnight, type Mood } from './knight';
 import skyUrl from '../assets/sky.jpg';
 import sandUrl from '../assets/sand.jpg';
 import sandNormalUrl from '../assets/sand-normal.jpg';
@@ -21,6 +21,8 @@ export type Beach3D = {
   // Grid cell + height (world units) → CSS pixels on the canvas, for the particle overlay.
   project: (x: number, y: number, z: number) => [number, number];
   height: (x: number, z: number) => number; // displayed sand height in world units
+  mood: (m: Mood) => void; // Pip, the knight standing where the flag is planted
+  hop: () => void;
   setOneFingerOrbit: (on: boolean) => void; // off while a drag tool (pour, dig) is in hand
   bucketDrop: (x: number, z: number) => void;
   tideMark: (level: number | null) => void; // a ghost sheet at peak tide while building
@@ -400,9 +402,10 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   land.receiveShadow = true;
   scene.add(land);
 
-  const flag = createFlag();
-  flag.group.scale.setScalar(0.62);
+  const flag = createKnight();
+  flag.group.scale.setScalar(1.7); // readable on a phone from the default camera
   scene.add(flag.group);
+  const faceDir = new THREE.Vector3();
 
   const bucket = makeBucket();
   scene.add(bucket);
@@ -522,7 +525,28 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     const k = shownReady ? 1 - Math.exp(-EASE * dt) : 1;
     shownReady = true;
     for (let i = 0; i < N; i++) {
-      const target = ((w.ground[i] ?? 0) + (w.sand[i] ?? 0)) / UNIT;
+      const own = (w.ground[i] ?? 0) + (w.sand[i] ?? 0);
+      let target = own / UNIT;
+      // Loose sand is drawn softened with its neighbours: a lone washed-off chunk reads as a
+      // lump, not a spike. Packed walls stay crisp. (Display only; the sim is untouched.)
+      if ((w.hard[i] ?? 0) === 0 && (w.sand[i] ?? 0) > 0) {
+        const x = i % X;
+        const l = x > 0 ? i - 1 : i;
+        const r = x < X - 1 ? i + 1 : i;
+        const f = i >= X ? i - X : i;
+        const bk = i + X < N ? i + X : i;
+        const avg =
+          ((w.ground[l] ?? 0) +
+            (w.sand[l] ?? 0) +
+            (w.ground[r] ?? 0) +
+            (w.sand[r] ?? 0) +
+            (w.ground[f] ?? 0) +
+            (w.sand[f] ?? 0) +
+            (w.ground[bk] ?? 0) +
+            (w.sand[bk] ?? 0)) /
+          4;
+        target = (own * 0.35 + avg * 0.65) / UNIT;
+      }
       const s = shown[i] ?? target;
       shown[i] = s + (target - s) * k;
     }
@@ -543,7 +567,9 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
         const wd = w.water[i] ?? 0;
         if (s === 0) c.copy(SAND_FLOOR);
         else c.copy(SAND_DRY).lerp(SAND_PACKED, (w.hard[i] ?? 0) / s);
-        if (w.wet[i]) c.lerp(SAND_WET, 0.55);
+        // outside the sim stays dry-coloured, so it meets the outer beach without a seam
+        if (outside) c.copy(SAND_FLOOR);
+        else if (w.wet[i]) c.lerp(SAND_WET, 0.55);
         else if (wd > 0) c.lerp(SAND_WET, 0.35);
         sandCol.setXYZ(v, c.r, c.g, c.b);
 
@@ -599,7 +625,15 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       const fz = (f - fx) / X;
       const fy = shown[f] ?? 0;
       flag.group.position.set(fx - X / 2, fy, fz - Z / 2);
-      flagLook.set(fx - X / 2, fy + 3, fz - Z / 2);
+      // Pip turns to the player, with one eye on the sea (+x)
+      faceDir
+        .copy(camera.position)
+        .sub(flag.group.position)
+        .setY(0)
+        .normalize();
+      faceDir.multiplyScalar(0.7).x += 0.3;
+      flag.group.rotation.y = Math.atan2(-faceDir.z, faceDir.x);
+      flagLook.set(fx - X / 2, fy + 2, fz - Z / 2);
     }
     flag.update(seconds);
     markUniforms.uTime.value = seconds;
@@ -704,6 +738,8 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     pick,
     project,
     height: (x, z) => shown[clampZ(z) * X + clampX(x)] ?? 0,
+    mood: (m) => flag.setMood(m),
+    hop: () => flag.hop(),
     setOneFingerOrbit: (on) => {
       controls.touches.ONE = on ? THREE.TOUCH.ROTATE : null;
       controls.mouseButtons.LEFT = on ? THREE.MOUSE.ROTATE : null;
