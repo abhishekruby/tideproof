@@ -213,7 +213,7 @@ const hintFor = (ui: Ui): string => {
   }
   if (ui.phase !== 'build') return '';
   if (!ui.built) return 'Keep Pip dry! Tap the sand to build';
-  if (!ui.aboveTide) return 'The glowing line is high tide. Build above it';
+  if (!ui.aboveTide) return 'Build taller than the blue mark on the post';
   if (empty) return 'Out of sand. Bring the tide!';
   return 'Save some sand to defend, then go!';
 };
