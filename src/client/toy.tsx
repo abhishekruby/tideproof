@@ -29,6 +29,7 @@ import {
 } from '../shared/sim/tide';
 import {
   applyTool,
+  bucketCost,
   plantFlag,
   sandSpent,
   type Action,
@@ -85,6 +86,9 @@ type Game = {
   tool: Tool | null;
   fast: boolean;
   undo: Snapshot[];
+  lastRun: Run | null; // the scored run, kept while its replay plays
+  notice: string; // a short message that replaces the hint for a moment
+  noticeUntil: number;
 };
 type Ui = {
   phase: Phase;
@@ -99,6 +103,8 @@ type Ui = {
   ticks: number;
   survived: boolean;
   rogueSoon: boolean;
+  aboveTide: boolean; // some of the castle stands above the high-tide line
+  notice: string;
 };
 type MedalInfo = {
   ticks: number;
@@ -120,7 +126,7 @@ const MEDALS: MedalInfo[] = [
 const FAIL_LINES = [
   'The sea sends its regards.',
   'Gone. Reduced to atoms.',
-  'Your moat was more of a suggestion.',
+  'Pip is a fish now.',
   'The tide says thanks for the snack.',
 ];
 const BUILD_TOOLS: { id: Tool; label: string }[] = [
@@ -141,6 +147,9 @@ const freshGame = (): Game => ({
   tool: 'bucket',
   fast: false,
   undo: [],
+  lastRun: null,
+  notice: '',
+  noticeUntil: 0,
 });
 
 const sandLeft = (g: Game): number =>
@@ -165,6 +174,8 @@ const uiOf = (g: Game): Ui => ({
     C.rogueTick >= 0 &&
     (g.run?.ticks ?? 0) >= C.rogueTick - ROGUE_WARNING &&
     (g.run?.ticks ?? 0) < C.rogueTick,
+  aboveTide: g.world.sand.some((s, i) => s > 0 && top(g.world, i) > C.maxLevel),
+  notice: performance.now() < g.noticeUntil ? g.notice : '',
 });
 
 const INITIAL_UI: Ui = {
@@ -180,6 +191,8 @@ const INITIAL_UI: Ui = {
   ticks: 0,
   survived: false,
   rogueSoon: false,
+  aboveTide: false,
+  notice: '',
 };
 
 const seconds = (ticks: number): string => (ticks / TPS).toFixed(1);
@@ -189,15 +202,58 @@ const nextMedal = (ticks: number): MedalInfo | null =>
   MEDALS.find((m) => ticks < m.ticks) ?? null;
 
 const hintFor = (ui: Ui): string => {
-  if (ui.phase === 'tide' && ui.rogueSoon)
-    return 'Rogue wave! Patch the front wall!';
+  if (ui.notice) return ui.notice;
+  const empty = ui.sand < 0.02;
   if (ui.phase === 'tide') {
-    return ui.replay ? 'Replay' : 'Defend! Tap walls to patch them';
+    if (ui.replay) return 'Replay';
+    if (empty) return 'Out of sand. Hold on, Pip!';
+    return ui.rogueSoon
+      ? 'Rogue wave! Patch the front wall!'
+      : 'Defend! Tap walls to patch them';
   }
   if (ui.phase !== 'build') return '';
-  if (!ui.built) return 'Tap the sand to build a tower';
-  if (!ui.hasFlag) return 'The glowing line is high tide. Build above it';
+  if (!ui.built) return 'Keep Pip dry! Tap the sand to build';
+  if (!ui.aboveTide) return 'The glowing line is high tide. Build above it';
+  if (empty) return 'Out of sand. Bring the tide!';
   return 'Save some sand to defend, then go!';
+};
+
+// Where Pip stands if the player hasn't chosen: the middle of the castle's highest part, the
+// tallest tower when towers are far apart, or the dry beach when nothing is built. -1 = nowhere.
+const pipSpot = (w: World): number => {
+  const keep = w.flag;
+  let max = 0;
+  for (let i = 0; i < N; i++)
+    if ((w.sand[i] ?? 0) > 0) max = Math.max(max, top(w, i));
+  const tries: [number, number][] = [];
+  if (max > 0) {
+    let sx = 0;
+    let sz = 0;
+    let n = 0;
+    let best = -1;
+    for (let i = 0; i < N; i++) {
+      if ((w.sand[i] ?? 0) === 0) continue;
+      if (best < 0 || top(w, i) > top(w, best)) best = i;
+      if (top(w, i) < max - 2 * UNIT) continue;
+      sx += i % X;
+      sz += (i - (i % X)) / X;
+      n++;
+    }
+    if (n > 0) tries.push([Math.round(sx / n), Math.round(sz / n)]);
+    if (best >= 0) tries.push([best % X, (best - (best % X)) / X]);
+  }
+  tries.push([20, Z >> 1]); // the middle of the dry beach
+  let spot = -1;
+  for (const [x, z] of tries) {
+    w.flag = -1;
+    if (!plantFlag(w, x, z)) continue;
+    // good enough if it's on the castle top (or there is no castle)
+    if (max === 0 || top(w, w.flag) >= max - 2 * UNIT || spot < 0)
+      spot = w.flag;
+    if (max === 0 || top(w, w.flag) >= max - 2 * UNIT) break;
+  }
+  w.flag = keep;
+  return spot;
 };
 
 // A short buzz on phones that support it (Android); silently nothing elsewhere.
@@ -267,6 +323,13 @@ export const Toy = () => {
       fx.puff(sx / PX, sy / PX, kind, n);
     };
 
+    const notify = (g: Game, text: string) => {
+      g.notice = text;
+      g.noticeUntil = performance.now() + 1800;
+      buzz(8);
+      setUi(uiOf(g));
+    };
+
     // A tap: build actions change the beach now; defence is logged and applied on the next tick.
     const tap = () => {
       const g = game.current;
@@ -286,7 +349,7 @@ export const Toy = () => {
             pat();
             beach.hop();
             pipHop();
-          }
+          } else notify(g, 'Pip needs a flat, dry spot');
         } else if (g.tool === 'bucket') {
           changed =
             applyTool(g.world, 'bucket', pointer.x, pointer.z, sandLeft(g)) > 0;
@@ -295,7 +358,7 @@ export const Toy = () => {
             buzz(15);
             beach.bucketDrop(pointer.x, pointer.z);
             puffAt(pointer.x, pointer.z, g.world, 'sand', 12);
-          }
+          } else if (sandLeft(g) > 0) notify(g, 'Not enough sand for a tower');
         }
         if (!changed) g.undo.pop();
         setUi(uiOf(g));
@@ -305,6 +368,12 @@ export const Toy = () => {
         !g.replay &&
         g.tool === 'bucket'
       ) {
+        // no fake drop: the bucket only lands if the sand left pays for it
+        const cost = bucketCost(g.run.world, pointer.x, pointer.z);
+        if (cost === 0 || cost > g.run.budget) {
+          if (cost > g.run.budget) notify(g, 'Not enough sand for a tower');
+          return;
+        }
         g.actions.push({
           tick: g.run.ticks,
           tool: 'bucket',
@@ -320,7 +389,7 @@ export const Toy = () => {
     // Pour and dig act while the finger is down. Bucket and flag act on a tap, so the same finger
     // can drag to orbit the camera without building anything.
     const TAP_SLOP = 10; // px a tap may wander
-    const TAP_MS = 450;
+    const TAP_MS = 1500; // only a long, still press stops being a tap
     const press = { x: 0, y: 0, at: 0, moved: false, fingers: 0 };
     const dragTool = (): boolean => {
       const t = game.current.tool;
@@ -359,6 +428,16 @@ export const Toy = () => {
       pointer.down = false;
     };
     canvas.addEventListener('pointerup', up, on);
+    // leaving the tab lets go of whatever was held (no phantom pour on return)
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState !== 'hidden') return;
+        press.fingers = 0;
+        pointer.down = false;
+      },
+      on
+    );
     canvas.addEventListener(
       'pointercancel',
       () => {
@@ -415,6 +494,9 @@ export const Toy = () => {
     let lastMood: Mood = 'idle';
     let nearThisWave = false;
     let lastWave = 0;
+    let seenRun: Run | null = null;
+    let preview = -1; // where Pip stands while nobody has chosen
+    let previewClock = 0;
     const waterNear = (w: World): boolean => {
       const f = w.flag;
       if (f < 0) return false;
@@ -452,7 +534,7 @@ export const Toy = () => {
       : null;
     if (debugEl)
       debugEl.style.cssText =
-        'position:fixed;left:6px;top:6px;z-index:99;font:12px monospace;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none';
+        'position:fixed;right:64px;top:4px;z-index:99;font:11px monospace;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;pointer-events:none';
     let debugFrames = 0;
     let debugStart = performance.now();
     let debugTicks = 0;
@@ -462,16 +544,26 @@ export const Toy = () => {
         debugFrames++;
         if (now - debugStart > 500) {
           const t = game.current.run?.ticks ?? buildTick;
-          debugEl.textContent = `${Math.round((debugFrames * 1000) / (now - debugStart))} fps · ${Math.round(((t - debugTicks) * 1000) / (now - debugStart))} ticks/s`;
+          debugEl.textContent = `${Math.round((debugFrames * 1000) / (now - debugStart))} fps · ${Math.max(0, Math.round(((t - debugTicks) * 1000) / (now - debugStart)))} ticks/s`;
           debugFrames = 0;
           debugStart = now;
           debugTicks = t;
         }
       }
-      const dt = Math.min(now - last, 100);
+      // catch up through slow frames (down to 4 fps) so the tide stays near real time
+      const dt = Math.min(now - last, 250);
       acc += dt;
       last = now;
       const g = game.current;
+      if (g.run !== seenRun) {
+        // a new run (tide, replay or retry): forget the last one's erosion, waves and mood
+        seenRun = g.run;
+        if (g.run) lastHard.set(g.run.world.hard);
+        lastWave = 0;
+        nearThisWave = false;
+        cheerUntil = 0;
+        lastMood = 'idle';
+      }
       const canAct = g.phase === 'build' || (g.phase === 'tide' && !g.replay);
       const holding =
         canAct &&
@@ -495,11 +587,17 @@ export const Toy = () => {
           step(g.world, calm(C, buildTick++));
         } else if (g.phase === 'tide' && g.run) {
           const r = g.run;
-          if (holding) {
-            g.actions.push({ tick: r.ticks, tool, x: pointer.x, z: pointer.z });
-            if (tool === 'dig') digFx(r.world);
-          }
           for (let s = g.fast ? 2 : 1; s > 0 && !r.over; s--) {
+            // held tools act once per sim tick, so fast-forward doesn't halve them
+            if (holding) {
+              g.actions.push({
+                tick: r.ticks,
+                tool,
+                x: pointer.x,
+                z: pointer.z,
+              });
+              if (tool === 'dig') digFx(r.world);
+            }
             advance(r);
             const t = r.ticks;
             if (t % C.period === WAVE_SOUND_AT)
@@ -575,7 +673,21 @@ export const Toy = () => {
       }
       beach.mood(mood);
       beach.tideMark(g.phase === 'build' ? C.maxLevel : null);
-      beach.draw(live ? live.world : g.world, now / 1000, {
+      // Pip is on the beach from the start and hops onto the castle's top as it grows
+      let pip = live ? live.world.flag : g.world.flag;
+      if (!live && pip < 0) {
+        if (now - previewClock > 200) {
+          previewClock = now;
+          const next = pipSpot(g.world);
+          if (next !== preview && preview >= 0 && next >= 0) {
+            beach.hop();
+            pipHop();
+          }
+          preview = next;
+        }
+        pip = preview;
+      }
+      beach.draw(live ? live.world : g.world, now / 1000, pip, {
         level: sea.level,
         amp: sea.amp,
         cycles:
@@ -594,6 +706,7 @@ export const Toy = () => {
     return () => {
       cancelAnimationFrame(raf);
       ac.abort();
+      debugEl?.remove();
       pourStop();
       seaStop();
       gullsStop();
@@ -617,30 +730,9 @@ export const Toy = () => {
   };
   const bringTide = () => {
     const g = game.current;
-    // no spot chosen: Pip climbs the highest point of the castle
-    if (g.world.flag < 0) {
-      // aim at the middle of the castle's highest part, not a corner of it
-      let max = 0;
-      for (let i = 0; i < N; i++) max = Math.max(max, top(g.world, i));
-      let sx = 0;
-      let sz = 0;
-      let n = 0;
-      for (let i = 0; i < N; i++) {
-        if ((g.world.sand[i] ?? 0) === 0 || top(g.world, i) < max - 2 * UNIT)
-          continue;
-        sx += i % X;
-        sz += (i - (i % X)) / X;
-        n++;
-      }
-      if (n > 0) plantFlag(g.world, Math.round(sx / n), Math.round(sz / n));
-      // towers far apart: the middle is open beach, so take the tallest one instead
-      if (g.world.flag < 0 || top(g.world, g.world.flag) < max - 2 * UNIT) {
-        let best = 0;
-        for (let i = 1; i < N; i++)
-          if (top(g.world, i) > top(g.world, best)) best = i;
-        plantFlag(g.world, best % X, (best - (best % X)) / X);
-      }
-    }
+    // no spot chosen: Pip goes where they've been standing
+    if (g.world.flag < 0) g.world.flag = pipSpot(g.world);
+    if (g.world.flag < 0) return; // nowhere dry and flat at all: don't start a lost run
     g.build = buildOf(g.world);
     g.actions = [];
     g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
@@ -653,10 +745,20 @@ export const Toy = () => {
     const g = game.current;
     if (!g.build) return;
     // same build, same defence log: the replay is identical by construction
+    if (!g.replay) g.lastRun = g.run;
     g.run = createRun(g.build, C, g.actions.slice());
     g.replay = true;
+    g.fast = false;
     g.phase = 'tide';
-    beachRef.current?.focus(0);
+    seaLevel(0.15);
+    beachRef.current?.resetView();
+    sync();
+  };
+  const skipReplay = () => {
+    const g = game.current;
+    if (!g.lastRun) return;
+    g.run = g.lastRun;
+    g.phase = 'result';
     sync();
   };
   // Back to building with the same castle, so a failure becomes a quick fix, not a rebuild.
@@ -691,10 +793,16 @@ export const Toy = () => {
 
   const medal = medalFor(ui.ticks);
   const goal = nextMedal(ui.ticks);
-  const fastButton = {
-    label: ui.fast ? 'Normal speed' : 'Fast-forward',
+  const fastButton: {
+    label: string;
+    disabled: boolean;
+    onClick: () => void;
+    variant: 'secondary';
+  } = {
+    label: ui.fast ? '1× speed' : '2× speed',
     disabled: false,
     onClick: toggleFast,
+    variant: 'secondary',
   };
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#F3C9A0] text-[#3A2A1F] select-none">
@@ -712,7 +820,7 @@ export const Toy = () => {
         className="absolute inset-0 flex items-center justify-center bg-[#FFF8EC] p-6 text-center"
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto max-w-md p-3 [&>*]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto max-w-md">
         <Hud
           phase={
             ui.phase === 'build'
@@ -722,7 +830,7 @@ export const Toy = () => {
                 : 'result'
           }
           sand={ui.sand}
-          sandLabel={`${Math.round(ui.sand * 100)}%`}
+          sandLabel={ui.replay ? '' : `${Math.round(ui.sand * 100)}%`}
           time={seconds(ui.ticks)}
           tide={ui.ticks / TIDE_TICKS}
           goal={
@@ -735,7 +843,8 @@ export const Toy = () => {
         />
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto max-w-md p-3 [&>*]:pointer-events-auto">
+      {/* short landscape screens: everything moves to the right so the castle stays in view */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-md flex-col items-center [@media(max-height:480px)]:mr-2 [@media(max-height:480px)]:ml-auto [@media(max-height:480px)]:max-w-[360px]">
         {ui.phase === 'result' && (
           <ResultSheet
             headline={ui.survived ? 'TIDEPROOF!' : `${seconds(ui.ticks)} s`}
@@ -777,9 +886,17 @@ export const Toy = () => {
             tool={ui.tool}
             onTool={pickTool}
             canUndo={false}
-            onUndo={undo}
             hint={hintFor(ui)}
-            primary={fastButton}
+            primary={
+              ui.replay
+                ? {
+                    label: 'Skip replay',
+                    disabled: false,
+                    onClick: skipReplay,
+                    variant: 'secondary',
+                  }
+                : fastButton
+            }
           />
         )}
       </div>

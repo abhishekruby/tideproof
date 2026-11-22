@@ -5,9 +5,15 @@ export type DockProps = {
   tool: Tool | null;
   onTool: (t: Tool) => void;
   canUndo: boolean;
-  onUndo: () => void;
+  onUndo?: () => void; // omitted: no Undo (during the tide)
   hint: string;
-  primary: { label: string; disabled: boolean; onClick: () => void } | null;
+  // 'secondary' = a quiet pill (e.g. speed), so the tools stay the thing to look at
+  primary: {
+    label: string;
+    disabled: boolean;
+    onClick: () => void;
+    variant?: 'cta' | 'secondary';
+  } | null;
 };
 
 const DOCK_CSS = `
@@ -140,6 +146,7 @@ const ToolIcon = ({ id, active }: { id: Tool; active: boolean }) => {
       </svg>
     );
   }
+  // Pip: a round bucket helmet with a visor slit and a plume
   return (
     <svg
       width="22"
@@ -149,25 +156,24 @@ const ToolIcon = ({ id, active }: { id: Tool; active: boolean }) => {
       aria-hidden="true"
     >
       <path
-        d="M7.5 4V20.5"
-        stroke="currentColor"
-        strokeWidth="1.95"
+        d="M12 2.6C13.6 2.6 14.6 3.6 14.2 5.2"
+        stroke="#E4572E"
+        strokeWidth="2.2"
         strokeLinecap="round"
+        strokeOpacity={active ? '1' : '0.6'}
       />
       <path
-        d="M7.5 5.2L18.5 8.5L7.5 12.4V5.2Z"
-        fill="#E4572E"
-        fillOpacity={active ? '0.92' : '0.38'}
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M5 20.5H10.5"
+        d="M5.5 9.5C5.5 6.8 8.4 5.4 12 5.4C15.6 5.4 18.5 6.8 18.5 9.5V17.5C18.5 19.2 15.6 20.6 12 20.6C8.4 20.6 5.5 19.2 5.5 17.5V9.5Z"
+        fill={accent}
+        fillOpacity={active ? '0.22' : '0.14'}
         stroke="currentColor"
         strokeWidth="1.8"
+      />
+      <path
+        d="M8 12.6H16"
+        stroke="currentColor"
+        strokeWidth="2"
         strokeLinecap="round"
-        strokeOpacity="0.6"
       />
     </svg>
   );
@@ -222,63 +228,73 @@ export const Dock = ({
         </p>
       )}
 
-      <nav
-        aria-label="Build tools"
-        className="pointer-events-auto flex w-full items-center gap-1.5 rounded-[24px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/80 p-1.5 shadow-[0_14px_32px_-12px_rgba(58,42,31,0.28)] ring-1 ring-white/70 backdrop-blur-xl"
-      >
-        {tools.map((item) => {
-          const active = tool === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onTool(item.id)}
-              aria-pressed={active}
-              className={`flex min-h-[54px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] px-1.5 py-1.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none motion-reduce:transition-none ${
-                active
-                  ? '-translate-y-1.5 bg-[#FFF8EC] text-[#3A2A1F] shadow-[0_8px_20px_-4px_rgba(228,87,46,0.42)] ring-2 ring-[#E4572E]/85 motion-reduce:translate-y-0'
-                  : 'text-[#3A2A1F]/76 hover:bg-[#3A2A1F]/6 active:scale-95'
-              }`}
-            >
-              <ToolIcon id={item.id} active={active} />
-              <span className="font-display text-[11px] leading-none font-semibold tracking-wide">
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-
-        <div
-          className="mx-0.5 h-7 w-px shrink-0 bg-[#3A2A1F]/12"
-          aria-hidden="true"
-        />
-
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo}
-          aria-label="Undo"
-          className="flex min-h-[54px] min-w-[48px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-[18px] px-2 text-[#3A2A1F]/80 transition-all duration-150 hover:bg-[#3A2A1F]/6 active:scale-95 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-32 disabled:hover:bg-transparent disabled:active:scale-100"
+      {(tools.length > 0 || onUndo) && (
+        <nav
+          aria-label="Build tools"
+          className="pointer-events-auto flex w-full items-center gap-1.5 rounded-[24px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/80 p-1.5 shadow-[0_14px_32px_-12px_rgba(58,42,31,0.28)] ring-1 ring-white/70 backdrop-blur-xl"
         >
-          <UndoIcon />
-          <span className="font-display text-[11px] leading-none font-semibold tracking-wide">
-            Undo
-          </span>
-        </button>
-      </nav>
+          {tools.map((item) => {
+            const active = tool === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onTool(item.id)}
+                aria-pressed={active}
+                className={`flex min-h-[54px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] px-1.5 py-1.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none motion-reduce:transition-none ${
+                  active
+                    ? '-translate-y-1.5 bg-[#FFF8EC] text-[#3A2A1F] shadow-[0_8px_20px_-4px_rgba(228,87,46,0.42)] ring-2 ring-[#E4572E]/85 motion-reduce:translate-y-0'
+                    : 'text-[#3A2A1F]/76 hover:bg-[#3A2A1F]/6 active:scale-95'
+                }`}
+              >
+                <ToolIcon id={item.id} active={active} />
+                <span className="font-display text-[11px] leading-none font-semibold tracking-wide">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+
+          {onUndo && (
+            <>
+              <div
+                className="mx-0.5 h-7 w-px shrink-0 bg-[#3A2A1F]/12"
+                aria-hidden="true"
+              />
+
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                aria-label="Undo"
+                className="flex min-h-[54px] min-w-[48px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-[18px] px-2 text-[#3A2A1F]/80 transition-all duration-150 hover:bg-[#3A2A1F]/6 active:scale-95 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-32 disabled:hover:bg-transparent disabled:active:scale-100"
+              >
+                <UndoIcon />
+                <span className="font-display text-[11px] leading-none font-semibold tracking-wide">
+                  Undo
+                </span>
+              </button>
+            </>
+          )}
+        </nav>
+      )}
 
       {primary && (
         <button
           type="button"
           onClick={primary.onClick}
           disabled={primary.disabled}
-          className={`pointer-events-auto font-display min-h-[52px] w-full rounded-full px-6 text-[17px] font-bold tracking-[0.04em] transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:ring-offset-2 focus-visible:outline-none ${
-            primary.disabled
-              ? 'cursor-not-allowed border border-[#3A2A1F]/10 bg-[#FFF8EC]/52 text-[#3A2A1F]/38 backdrop-blur-md'
-              : 'tp-cta-pulse bg-gradient-to-b from-[#EE6A3E] to-[#E4572E] text-[#FFF8EC] ring-1 ring-white/30 ring-inset active:scale-[0.98]'
-          }`}
+          className={
+            primary.variant === 'secondary'
+              ? 'pointer-events-auto font-display min-h-[44px] rounded-full border border-[#3A2A1F]/14 bg-[#FFF8EC]/80 px-5 text-[14px] font-semibold text-[#3A2A1F] shadow-[0_6px_16px_-8px_rgba(58,42,31,0.3)] backdrop-blur-md transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none'
+              : `pointer-events-auto font-display min-h-[52px] w-full rounded-full px-6 text-[17px] font-bold tracking-[0.04em] transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:ring-offset-2 focus-visible:outline-none ${
+                  primary.disabled
+                    ? 'cursor-not-allowed border border-[#3A2A1F]/10 bg-[#FFF8EC]/52 text-[#3A2A1F]/38 backdrop-blur-md'
+                    : 'tp-cta-pulse bg-gradient-to-b from-[#EE6A3E] to-[#E4572E] text-[#FFF8EC] ring-1 ring-white/30 ring-inset active:scale-[0.98]'
+                }`
+          }
           style={
-            primary.disabled
+            primary.disabled || primary.variant === 'secondary'
               ? undefined
               : { animation: 'tp-cta-glow 2.4s ease-in-out infinite' }
           }

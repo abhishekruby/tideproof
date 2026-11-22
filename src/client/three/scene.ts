@@ -16,7 +16,8 @@ import waterNormalUrl from '../assets/water-normal.jpg';
 export type Swell = { level: number; amp: number; cycles: number };
 
 export type Beach3D = {
-  draw: (w: World, seconds: number, swell: Swell) => void;
+  // pip: the cell Pip stands on (-1 = hidden); usually w.flag, a preview while building
+  draw: (w: World, seconds: number, pip: number, swell: Swell) => void;
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
   // Grid cell + height (world units) → CSS pixels on the canvas, for the particle overlay.
   project: (x: number, y: number, z: number) => [number, number];
@@ -128,9 +129,12 @@ const oceanMaterial = (
         // cells where the simulated water fades out, so there's no step between the two seas
         float inSim = (1.0 - smoothstep(${(X - 9).toFixed(1)}, ${(X - 2).toFixed(1)}, cx))
           * smoothstep(0.0, 6.0, cz) * (1.0 - smoothstep(${(Z - 7).toFixed(1)}, ${(Z - 1).toFixed(1)}, cz));
-        float m = 1.0 - inSim;
-        float hy = (uLevel + uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} + chop * m;
-        float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)};
+        // and the waves die away towards the edge of this patch, where a flat far sea takes over
+        float edgeD = max(abs(wp0.x - 448.0), abs(wp0.z));
+        float m = (1.0 - inSim) * (1.0 - smoothstep(280.0, 440.0, edgeD));
+        float lv = uLevel / ${UNIT.toFixed(1)};
+        float hy = lv + ((uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} + chop) * m;
+        float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)} * m;
         float dx = (dhdth * 6.2831853 * 10.0 / 256.0
           + cos(a2) * 0.55 * 0.21 + cos(a3) * 0.35 * 0.12 + cos(a4) * 0.12 * 0.55) * m;
         float dz = (dhdth * 6.2831853 * 2.0 / 256.0
@@ -142,7 +146,8 @@ const oceanMaterial = (
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed = vec3(position);
-        transformed.y = mix(uLevel / ${UNIT.toFixed(1)} - 1.5, hy, m);`
+        // inside the sim it hides under the simulated water; elsewhere it is the sea
+        transformed.y = mix(lv - 1.5, hy, max(m, 1.0 - inSim));`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -351,13 +356,31 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   oceanMesh.receiveShadow = true;
   oceanMesh.frustumCulled = false; // the shader moves it
   scene.add(oceanMesh);
-  // a coarse skirt of the same sea out to the horizon, just under the detailed patch, so the sea
-  // meets the sky instead of ending at a visible edge
-  const farGeo = new THREE.PlaneGeometry(16000, 16000, 64, 64);
-  farGeo.rotateX(-Math.PI / 2);
-  farGeo.translate(-2 + 8000, -0.4, 0);
-  const far = new THREE.Mesh(farGeo, ocean.material);
-  far.frustumCulled = false;
+  // the far sea, flat, in three strips around the detailed patch (which is flat at its edge),
+  // out to the horizon: nothing overlaps, so nothing pokes through
+  const farMat = new THREE.MeshStandardMaterial({
+    color: SEA_DEEP,
+    roughness: 0.06,
+    metalness: 0,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.3, 0.3),
+  });
+  const far = new THREE.Group();
+  const strips: [number, number, number, number][] = [
+    [898, 16000, -8000, 8000],
+    [-2, 898, 450, 8000],
+    [-2, 898, -8000, -450],
+  ];
+  for (const [x0, x1, z0, z1] of strips) {
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+    g.rotateX(-Math.PI / 2);
+    g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const p = g.getAttribute('position');
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < p.count; i++)
+      uv.setXY(i, p.getX(i) / TILE, p.getZ(i) / TILE);
+    far.add(new THREE.Mesh(g, farMat));
+  }
   scene.add(far);
 
   // the dry beach behind the sim, out to the dunes, so there's never an edge
@@ -442,7 +465,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
   // Adaptive resolution: every second, step the render scale down when frames run slow and back
   // up when there's headroom. Pixels drawn are the main cost on integrated and phone GPUs.
-  const MIN_RATIO = 0.75; // floor: throttled browsers (battery saver, 30 Hz) must not go blurry
+  const MIN_RATIO = 0.55; // floor: throttled browsers (battery saver, 30 Hz) must not go blurry
   let frames = 0;
   let windowStart = -1;
   const adapt = (seconds: number): void => {
@@ -467,6 +490,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
   const resize = (): void => {
     const w = canvas.clientWidth;
+    if (w === 0 || canvas.clientHeight === 0) return; // collapsed iframe: keep the last size
     const h = canvas.clientHeight;
     if (
       canvas.width !== Math.round(w * ratio) ||
@@ -517,7 +541,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     }
   };
 
-  const draw = (w: World, seconds: number, swell: Swell): void => {
+  const draw = (w: World, seconds: number, pip: number, swell: Swell): void => {
     adapt(seconds);
     resize();
     const dt = lastSeconds < 0 ? 0 : Math.min(0.1, seconds - lastSeconds);
@@ -613,12 +637,13 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
     const u = ocean.uniforms;
     if (u.uLevel) u.uLevel.value = swell.level;
+    far.position.y = swell.level / UNIT;
     if (u.uAmp) u.uAmp.value = swell.amp;
     if (u.uCycles) u.uCycles.value = swell.cycles;
     if (u.uTime) u.uTime.value = seconds;
     waterNormal.offset.set(seconds * 0.018, seconds * 0.011); // drifting ripples
 
-    const f = w.flag;
+    const f = pip;
     flag.setVisible(f >= 0);
     if (f >= 0) {
       const fx = f % X;
@@ -695,6 +720,8 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   const tmp = new THREE.Vector3();
   const project = (x: number, y: number, z: number): [number, number] => {
     tmp.set(x - X / 2, y, z - Z / 2).project(camera);
+    // behind the camera: off-screen, not mirrored onto the other side
+    if (tmp.z > 1) return [-9999, -9999];
     return [
       ((tmp.x + 1) / 2) * canvas.clientWidth,
       ((1 - tmp.y) / 2) * canvas.clientHeight,
@@ -766,6 +793,16 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       shakeY = dy;
     },
     dispose: () => {
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        const mats: THREE.Material[] = Array.isArray(o.material)
+          ? o.material
+          : [o.material];
+        for (const m of mats) m.dispose();
+      });
+      for (const t of [sandMap, sandNormal, waterNormal]) t.dispose();
+      if (scene.background instanceof THREE.Texture) scene.background.dispose();
       controls.dispose();
       envTarget?.dispose();
       pmrem.dispose();
