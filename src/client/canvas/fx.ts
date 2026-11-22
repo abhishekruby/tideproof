@@ -185,10 +185,14 @@ export const createFx = (overlay: HTMLCanvasElement): Fx => {
     particles.length = write;
   };
 
+  let blank = false;
   const draw = (
     toScreen: (x: number, y: number) => [number, number],
     pxPerCell: number
   ): void => {
+    // nothing flying and already blank: skip the layout read and the full-screen clear
+    if (particles.length === 0 && blank) return;
+    blank = particles.length === 0;
     const rect = overlay.getBoundingClientRect();
     const cssW = rect.width;
     const cssH = rect.height;

@@ -219,7 +219,7 @@ export const Dock = ({
       {hint && (
         <p
           key={hint}
-          className="tp-dock-hint rounded-full border border-[#3A2A1F]/10 bg-[#FFF8EC]/74 px-3.5 py-1 text-center text-[13px] font-medium text-[#3A2A1F]/90 shadow-[0_6px_16px_-8px_rgba(58,42,31,0.22)] ring-1 ring-white/60 backdrop-blur-md"
+          className="tp-dock-hint rounded-full border border-[#3A2A1F]/10 bg-[#FFF8EC]/86 px-3.5 py-1 text-center text-[13px] font-medium text-[#3A2A1F]/90 shadow-[0_6px_16px_-8px_rgba(58,42,31,0.22)] ring-1 ring-white/60"
           style={{
             animation: 'tp-dock-hint 240ms cubic-bezier(0.22,1,0.36,1)',
           }}
@@ -231,7 +231,7 @@ export const Dock = ({
       {(tools.length > 0 || onUndo) && (
         <nav
           aria-label="Build tools"
-          className="pointer-events-auto flex w-full items-center gap-1.5 rounded-[24px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/80 p-1.5 shadow-[0_14px_32px_-12px_rgba(58,42,31,0.28)] ring-1 ring-white/70 backdrop-blur-xl"
+          className="pointer-events-auto flex w-full items-center gap-1.5 rounded-[24px] border border-[#3A2A1F]/12 bg-[#FFF8EC]/90 p-1.5 shadow-[0_14px_32px_-12px_rgba(58,42,31,0.28)] ring-1 ring-white/70"
         >
           {tools.map((item) => {
             const active = tool === item.id;
@@ -286,10 +286,10 @@ export const Dock = ({
           disabled={primary.disabled}
           className={
             primary.variant === 'secondary'
-              ? 'pointer-events-auto font-display min-h-[44px] rounded-full border border-[#3A2A1F]/14 bg-[#FFF8EC]/80 px-5 text-[14px] font-semibold text-[#3A2A1F] shadow-[0_6px_16px_-8px_rgba(58,42,31,0.3)] backdrop-blur-md transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none'
+              ? 'pointer-events-auto font-display min-h-[44px] rounded-full border border-[#3A2A1F]/14 bg-[#FFF8EC]/90 px-5 text-[14px] font-semibold text-[#3A2A1F] shadow-[0_6px_16px_-8px_rgba(58,42,31,0.3)] transition-transform duration-150 active:scale-95 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none'
               : `pointer-events-auto font-display min-h-[52px] w-full rounded-full px-6 text-[17px] font-bold tracking-[0.04em] transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:ring-offset-2 focus-visible:outline-none ${
                   primary.disabled
-                    ? 'cursor-not-allowed border border-[#3A2A1F]/10 bg-[#FFF8EC]/52 text-[#3A2A1F]/38 backdrop-blur-md'
+                    ? 'cursor-not-allowed border border-[#3A2A1F]/10 bg-[#FFF8EC]/70 text-[#3A2A1F]/38'
                     : 'tp-cta-pulse bg-gradient-to-b from-[#EE6A3E] to-[#E4572E] text-[#FFF8EC] ring-1 ring-white/30 ring-inset active:scale-[0.98]'
                 }`
           }

@@ -167,7 +167,7 @@ const SoundIcon = ({ muted }: { muted: boolean }) => (
 );
 
 const GLASS =
-  'border border-[#3A2A1F]/12 bg-[#FFF8EC]/78 shadow-[0_8px_24px_-10px_rgba(58,42,31,0.24)] ring-1 ring-white/65 backdrop-blur-md';
+  'border border-[#3A2A1F]/12 bg-[#FFF8EC]/88 shadow-[0_8px_24px_-10px_rgba(58,42,31,0.24)] ring-1 ring-white/65';
 
 export const Hud = ({
   phase,
@@ -245,7 +245,7 @@ export const Hud = ({
             </div>
 
             {goal && (
-              <div className="pointer-events-auto inline-flex items-center rounded-full border border-[#3A2A1F]/10 bg-[#FFF8EC]/72 px-3 py-1 text-xs font-semibold text-[#3A2A1F]/88 shadow-[0_4px_14px_-6px_rgba(58,42,31,0.2)] ring-1 ring-white/55 backdrop-blur-md">
+              <div className="pointer-events-auto inline-flex items-center rounded-full border border-[#3A2A1F]/10 bg-[#FFF8EC]/85 px-3 py-1 text-xs font-semibold text-[#3A2A1F]/88 shadow-[0_4px_14px_-6px_rgba(58,42,31,0.2)] ring-1 ring-white/55">
                 {goal}
               </div>
             )}

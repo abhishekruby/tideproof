@@ -38,6 +38,10 @@ const RX = X + MARGIN;
 const RZ = Z + MARGIN * 2;
 // where the sun sits in the sky photo (blouberg_sunrise_2), lifted a little for readable shadows
 const SUN_DIR = new THREE.Vector3(-0.94, 0.3, -0.34).normalize();
+// The simulated sea is drawn only in the surf zone; past it the ocean takes over (its waves
+// are the same swell the sim is steered to out there), so the sim's footprint never shows.
+const SURF_FROM = 50;
+const SURF_TO = 60;
 const TILE = 14; // world units per repeat of the sand and ripple textures
 const EASE = 10; // per second: how fast the shown terrain catches up with the sim
 
@@ -46,7 +50,7 @@ const SAND_DRY = new THREE.Color(1.3, 1.12, 0.88);
 const SAND_FLOOR = new THREE.Color(1.3, 1.14, 0.92);
 const SAND_WET = new THREE.Color(0.6, 0.5, 0.4);
 const SAND_PACKED = new THREE.Color(1.26, 1.04, 0.78);
-const SEA_SHALLOW = new THREE.Color(0x5fd0c4);
+const SEA_SHALLOW = new THREE.Color(0.37, 0.82, 0.77); // = the ocean shader's shallows
 const SEA_DEEP = new THREE.Color(0x0e5a6e);
 const FOAM = new THREE.Color(0xf4f7f4);
 const FOG = new THREE.Color(0xbfc2bf); // the photo's horizon haze over the sea
@@ -103,7 +107,18 @@ const oceanMaterial = (
     metalness: 0,
     normalMap,
     normalScale: new THREE.Vector2(0.45, 0.45),
+    transparent: true, // clear in the shallows, like the simulated surf
   });
+  // the seabed under any point, as outerHeight() draws it (kept in step with it)
+  const seabed = `
+    float seabed(vec2 p) {
+      float a = max(0.0, abs(p.y) - ${(Z / 2 + 2).toFixed(1)});
+      float bump = 34.0 * smoothstep(0.0, 260.0, a) + 5.0 * sin(a / 23.0) * smoothstep(0.0, 60.0, a);
+      float sx = p.x + ${(X / 2).toFixed(1)} - bump;
+      float g = sx < -12.0 ? 64.0 + min(36.0, (-sx - 12.0) * 3.0)
+        : sx < 40.0 ? 64.0 : 64.0 - (sx - 40.0) * 64.0 / 56.0;
+      return max(-48.0, g) / ${UNIT.toFixed(1)};
+    }`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -111,7 +126,8 @@ const oceanMaterial = (
         '#include <common>',
         `#include <common>
         uniform float uLevel; uniform float uAmp; uniform float uCycles; uniform float uTime;
-        varying float vFoam; varying float vCrest;`
+        varying float vFoam; varying float vCrest; varying vec3 vOW;
+        ${seabed}`
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -127,12 +143,15 @@ const oceanMaterial = (
         float chop = sin(a2) * 0.55 + sin(a3) * 0.35 + sin(a4) * 0.12;
         // tucked away inside the sim's footprint, full swell outside it; the edges blend over a few
         // cells where the simulated water fades out, so there's no step between the two seas
-        float inSim = (1.0 - smoothstep(${(X - 9).toFixed(1)}, ${(X - 2).toFixed(1)}, cx))
-          * smoothstep(0.0, 6.0, cz) * (1.0 - smoothstep(${(Z - 7).toFixed(1)}, ${(Z - 1).toFixed(1)}, cz));
+        float inSim = (1.0 - smoothstep(${SURF_FROM.toFixed(1)}, ${SURF_TO.toFixed(1)}, cx))
+          * smoothstep(${(-MARGIN).toFixed(1)}, ${(6 - MARGIN).toFixed(1)}, cz)
+          * (1.0 - smoothstep(${(Z + MARGIN - 7).toFixed(1)}, ${(Z + MARGIN - 1).toFixed(1)}, cz));
         // and the waves die away towards the edge of this patch, where a flat far sea takes over
-        float edgeD = max(abs(wp0.x - 448.0), abs(wp0.z));
+        float edgeD = max(max(0.0, wp0.x - 448.0), abs(wp0.z)); // not on the land side
         float m = (1.0 - inSim) * (1.0 - smoothstep(280.0, 440.0, edgeD));
         float lv = uLevel / ${UNIT.toFixed(1)};
+        // swells shrink as the water gets shallow (they'd sit on the beach as blobs otherwise)
+        m *= smoothstep(0.2, 3.0, lv - seabed(wp0.xz));
         float hy = lv + ((uAmp * s * s - uAmp * 0.125) / ${UNIT.toFixed(1)} + chop) * m;
         float dhdth = uAmp * (sin(th) + 1.0) * cos(th) * 0.5 / ${UNIT.toFixed(1)} * m;
         float dx = (dhdth * 6.2831853 * 10.0 / 256.0
@@ -147,19 +166,27 @@ const oceanMaterial = (
         '#include <begin_vertex>',
         `vec3 transformed = vec3(position);
         // inside the sim it hides under the simulated water; elsewhere it is the sea
-        transformed.y = mix(lv - 1.5, hy, max(m, 1.0 - inSim));`
+        transformed.y = mix(lv - 1.5, hy, max(m, 1.0 - inSim));
+        vOW = (modelMatrix * vec4(transformed, 1.0)).xyz;`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying float vFoam; varying float vCrest;`
+        varying float vFoam; varying float vCrest; varying vec3 vOW;
+        ${seabed}`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.62, 0.6), vCrest * 0.5);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), vFoam * 0.8);`
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), vFoam * 0.8);
+        // shallows: turquoise and see-through over the sand, a soft foam line at the edge
+        float depth = vOW.y - seabed(vOW.xz);
+        float shallow = 1.0 - smoothstep(0.0, 3.2, depth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.37, 0.82, 0.77), shallow * 0.75);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96), (1.0 - smoothstep(0.0, 0.3, depth)) * 0.55);
+        diffuseColor.a = mix(1.0, 0.3, shallow) * smoothstep(-0.05, 0.12, depth);`
       );
   };
   return { material, uniforms };
@@ -200,6 +227,34 @@ const makeBucket = (): THREE.Group => {
   g.visible = false;
   return g;
 };
+
+// How far the beach reaches out to sea at a distance along the shore: nothing next to the sim,
+// then the coast curves seaward into the horns of a bay.
+const bayBump = (zw: number): number => {
+  const a = Math.max(0, Math.abs(zw) - Z / 2 - 2);
+  return (
+    34 * THREE.MathUtils.smoothstep(a, 0, 260) +
+    5 * Math.sin(a / 23) * THREE.MathUtils.smoothstep(a, 0, 60)
+  );
+};
+// Beach height (world units) anywhere around the sim: the sim's own profile (flat dry beach,
+// then a straight slope into the sea), shifted seaward by the bay.
+const outerHeight = (xw: number, zw: number): number => {
+  const sx = xw + X / 2 - bayBump(zw);
+  // behind the sim, a dune rises above the highest tide, so a flood has a shore to stop at
+  const g =
+    sx < -12
+      ? 64 + Math.min(36, (-sx - 12) * 3)
+      : sx < 40
+        ? 64
+        : 64 - ((sx - 40) * 64) / 56;
+  return Math.max(-48, g) / UNIT;
+};
+// dry floor sand above the tide's reach, darker towards the waterline
+const shoreTint = (h: number, out: THREE.Color): void => {
+  out.copy(SAND_WET).lerp(SAND_FLOOR, THREE.MathUtils.smoothstep(h, 4.5, 7.6));
+};
+const c0 = new THREE.Color();
 
 export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   // Phones and laptops share weak GPUs: no MSAA, plain shadow filtering, and a resolution that
@@ -342,9 +397,10 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
   // the ocean out to the horizon
   const ocean = oceanMaterial(waterNormal);
-  const oceanGeo = new THREE.PlaneGeometry(900, 900, 180, 180);
+  // reaches back over the dry beach (under the sand until a high tide floods it)
+  const oceanGeo = new THREE.PlaneGeometry(990, 900, 198, 180);
   oceanGeo.rotateX(-Math.PI / 2);
-  oceanGeo.translate(-2 + 450, 0, 0);
+  oceanGeo.translate(-92 + 495, 0, 0);
   {
     // ripple texture in world units, matching the simulated water's
     const p = oceanGeo.getAttribute('position');
@@ -383,45 +439,79 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   }
   scene.add(far);
 
-  // the dry beach behind the sim, out to the dunes, so there's never an edge
-  // It has a hole where the sand mesh is, or it would cover every moat dug on the dry beach.
+  // The beach beyond the sim, out to the dunes and round a bay: the same slope, curving out to
+  // sea on both sides so the sea meets it along a natural line. Static, built once, with a hole
+  // where the sand mesh is (or it would cover every moat dug on the dry beach).
   const x0 = -MARGIN - X / 2;
+  const x1 = X / 2 - 1;
   const z0 = -MARGIN - Z / 2;
   const z1 = RZ - 1 - MARGIN - Z / 2;
-  const landShape = new THREE.Shape()
-    .moveTo(-2000, -1000)
-    .lineTo(-2, -1000)
-    .lineTo(-2, 1000)
-    .lineTo(-2000, 1000)
-    .closePath();
-  // shape y is world -z once the shape is laid flat
-  landShape.holes.push(
-    new THREE.Path()
-      .moveTo(x0, -z1)
-      .lineTo(-2, -z1)
-      .lineTo(-2, -z0)
-      .lineTo(x0, -z0)
-      .closePath()
+  const lines = (
+    fine: [number, number, number],
+    coarse: number[],
+    edges: number[]
+  ) =>
+    [
+      ...new Set([
+        ...coarse,
+        ...edges,
+        ...Array.from(
+          { length: Math.floor((fine[1] - fine[0]) / fine[2]) + 1 },
+          (_, k) => fine[0] + k * fine[2]
+        ),
+      ]),
+    ].sort((a, b) => a - b);
+  const xs = lines(
+    [-68, 170, 2],
+    [-3000, -1200, -500, -240, -130, 260, 500, 1000],
+    [x0, x1]
   );
-  const landGeo = new THREE.ShapeGeometry(landShape);
+  const zs = lines(
+    [-330, 330, 3],
+    [-3000, -1200, -600],
+    [z0, z1, 600, 1200, 3000]
+  );
+  const outerGeo = new THREE.BufferGeometry();
   {
-    const p = landGeo.getAttribute('position');
-    const uv = landGeo.getAttribute('uv');
-    for (let i = 0; i < p.count; i++)
-      uv.setXY(i, p.getX(i) / TILE, -p.getY(i) / TILE);
+    const pos: number[] = [];
+    const col: number[] = [];
+    const uv: number[] = [];
+    for (const z of zs) {
+      for (const x of xs) {
+        const h = outerHeight(x, z);
+        pos.push(x, h, z);
+        uv.push(x / TILE, z / TILE);
+        shoreTint(h, c0);
+        col.push(c0.r, c0.g, c0.b);
+      }
+    }
+    const idx: number[] = [];
+    const nx = xs.length;
+    for (let j = 0; j < zs.length - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const cx = ((xs[i] ?? 0) + (xs[i + 1] ?? 0)) / 2;
+        const cz = ((zs[j] ?? 0) + (zs[j + 1] ?? 0)) / 2;
+        if (cx > x0 && cx < x1 && cz > z0 && cz < z1) continue; // the sand mesh is here
+        const a = j * nx + i;
+        idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
+      }
+    }
+    outerGeo.setIndex(idx);
+    outerGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    outerGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    outerGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    outerGeo.computeVertexNormals();
   }
   const land = new THREE.Mesh(
-    landGeo,
+    outerGeo,
     new THREE.MeshStandardMaterial({
       map: sandMap,
       normalMap: sandNormal,
-      color: SAND_FLOOR,
+      vertexColors: true,
       roughness: 1,
       envMapIntensity: 0.6,
     })
   );
-  land.rotation.x = -Math.PI / 2;
-  land.position.set(0, 8, 0);
   land.receiveShadow = true;
   scene.add(land);
 
@@ -447,8 +537,8 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 22;
-  controls.maxDistance = 130;
-  controls.minPolarAngle = 0.25;
+  controls.maxDistance = 105;
+  controls.minPolarAngle = 0.7; // not straight down: from above, a beach looks like a board
   controls.maxPolarAngle = 1.35; // never below the beach
   controls.rotateSpeed = 0.6;
   controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
@@ -465,6 +555,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
 
   // Adaptive resolution: every second, step the render scale down when frames run slow and back
   // up when there's headroom. Pixels drawn are the main cost on integrated and phone GPUs.
+  const PIXEL_BUDGET = 900_000; // most pixels drawn per frame, whatever the screen
   const MIN_RATIO = 0.55; // floor: throttled browsers (battery saver, 30 Hz) must not go blurry
   let frames = 0;
   let windowStart = -1;
@@ -482,19 +573,20 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
         : fps > 57
           ? Math.min(maxRatio, ratio * 1.08)
           : ratio;
-    if (Math.abs(next - ratio) > 0.01) {
-      ratio = next;
-      renderer.setPixelRatio(ratio);
-    }
+    ratio = next; // resize() applies it, under the pixel budget
   };
 
   const resize = (): void => {
     const w = canvas.clientWidth;
     if (w === 0 || canvas.clientHeight === 0) return; // collapsed iframe: keep the last size
     const h = canvas.clientHeight;
+    // a pixel budget on top: a full-HD monitor shouldn't cost twice a phone
+    const eff = Math.min(ratio, Math.sqrt(PIXEL_BUDGET / (w * h)));
+    if (Math.abs(renderer.getPixelRatio() - eff) > 0.01)
+      renderer.setPixelRatio(eff);
     if (
-      canvas.width !== Math.round(w * ratio) ||
-      canvas.height !== Math.round(h * ratio)
+      canvas.width !== Math.round(w * renderer.getPixelRatio()) ||
+      canvas.height !== Math.round(h * renderer.getPixelRatio())
     ) {
       renderer.setSize(w, h, false);
     }
@@ -513,6 +605,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   // what's on screen: the sand height per cell, easing towards the sim
   const shown = new Float32Array(N);
   let shownReady = false;
+  let drawCount = 0;
   let lastSeconds = -1;
 
   // Water surface per cell, averaged over its wet neighbours: a smooth sheet instead of a film
@@ -547,6 +640,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
     const dt = lastSeconds < 0 ? 0 : Math.min(0.1, seconds - lastSeconds);
     lastSeconds = seconds;
     const k = shownReady ? 1 - Math.exp(-EASE * dt) : 1;
+    let moved = !shownReady; // has any sand moved on screen since last frame?
     shownReady = true;
     for (let i = 0; i < N; i++) {
       const own = (w.ground[i] ?? 0) + (w.sand[i] ?? 0);
@@ -572,7 +666,9 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
         target = (own * 0.35 + avg * 0.65) / UNIT;
       }
       const s = shown[i] ?? target;
-      shown[i] = s + (target - s) * k;
+      const next = s + (target - s) * k;
+      if (Math.abs(next - s) > 1e-4) moved = true;
+      shown[i] = next;
     }
     smoothSea(w);
 
@@ -585,31 +681,46 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
         // outside the sim, carry the beach floor and sea on, but not the player's sand
         const outside = rx - MARGIN !== x || rz - MARGIN !== z;
         const s = outside ? 0 : (w.sand[i] ?? 0);
-        const h = outside ? (w.ground[i] ?? 0) / UNIT : (shown[i] ?? 0);
+        const h = outside
+          ? outerHeight(rx - MARGIN - X / 2, rz - MARGIN - Z / 2)
+          : (shown[i] ?? 0);
         sandPos.setY(v, h);
         // colour: floor sand, the player's dry sand, packed bucket sand, darker when wet
         const wd = w.water[i] ?? 0;
         if (s === 0) c.copy(SAND_FLOOR);
         else c.copy(SAND_DRY).lerp(SAND_PACKED, (w.hard[i] ?? 0) / s);
-        // outside the sim stays dry-coloured, so it meets the outer beach without a seam
-        if (outside) c.copy(SAND_FLOOR);
+        // outside the sim: the outer beach's colours, so the two meet without a seam
+        if (outside) shoreTint(h, c);
         else if (w.wet[i]) c.lerp(SAND_WET, 0.55);
         else if (wd > 0) c.lerp(SAND_WET, 0.35);
         sandCol.setXYZ(v, c.r, c.g, c.b);
 
-        const d = wd / WS; // depth in height units
         const smooth = sea[i] ?? NaN;
-        // fade the simulated sea out towards the ends and the far edge, where the ocean takes over
-        const edge = outside
-          ? 0
-          : Math.min(1, z / 5, (Z - 1 - z) / 5, (X - 3 - x) / 6);
+        // Fade the simulated sea out at the mesh's outer edges and past the surf zone, where the
+        // ocean takes over. Beyond the sim it carries the edge cells' water level on over the
+        // surrounding beach, so a flood spreads naturally instead of stopping in a box.
+        const edge = Math.min(
+          1,
+          rz / 6,
+          (RZ - 1 - rz) / 6,
+          rx / 6,
+          (SURF_TO - x) / (SURF_TO - SURF_FROM)
+        );
+        // water depth here, in world units
+        const world = outside
+          ? Number.isNaN(smooth)
+            ? 0
+            : smooth - h
+          : wd / WS / UNIT;
         if (Number.isNaN(smooth) || edge <= 0) {
           waterPos.setY(v, h - 0.6); // dry and away from the water: hidden under the sand
           waterCol.setXYZW(v, SEA_SHALLOW.r, SEA_SHALLOW.g, SEA_SHALLOW.b, 0);
-        } else if (d > 0) {
+        } else if (world > 0) {
           waterPos.setY(v, smooth);
-          const deep = Math.min(1, d / (3 * UNIT));
-          c.copy(SEA_SHALLOW).lerp(SEA_DEEP, deep);
+          // the same depth colouring as the ocean's shader, so the two waters can't be told apart
+          const t = Math.min(1, Math.max(0, world / 3.2));
+          const shallow = 1 - t * t * (3 - 2 * t);
+          c.copy(SEA_DEEP).lerp(SEA_SHALLOW, shallow * 0.75);
           const flow =
             ((w.fr[i] ?? 0) +
               (w.fl[i] ?? 0) +
@@ -619,7 +730,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
           const foam = Math.min(1, Math.max(0, flow / 12 - 0.15));
           c.lerp(FOAM, foam * 0.85);
           // clear where it's shallow, so the wet sand shows through
-          const a = Math.min(1, 0.3 + deep * 0.75 + foam * 0.6);
+          const a = Math.min(1, 1 - 0.7 * shallow + foam * 0.6);
           waterCol.setXYZW(v, c.r, c.g, c.b, a * edge);
         } else {
           // a dry cell beside water: the waterline, fully faded
@@ -628,12 +739,16 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
         }
       }
     }
-    sandPos.needsUpdate = true;
     sandCol.needsUpdate = true;
     waterPos.needsUpdate = true;
     waterCol.needsUpdate = true;
-    sandGeo.computeVertexNormals();
-    waterGeo.computeVertexNormals();
+    // the sand's shape only needs re-uploading and re-lighting when it moved
+    if (moved) {
+      sandPos.needsUpdate = true;
+      sandGeo.computeVertexNormals();
+    }
+    // the water's lighting at half rate: the surface is smooth and the eye can't tell
+    if ((drawCount++ & 1) === 0) waterGeo.computeVertexNormals();
 
     const u = ocean.uniforms;
     if (u.uLevel) u.uLevel.value = swell.level;
