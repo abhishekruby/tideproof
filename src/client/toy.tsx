@@ -1,0 +1,566 @@
+import './index.css';
+import './fonts/fonts.css';
+
+import { StrictMode, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBeach, N, UNIT, X, type World } from '../shared/sim/beach';
+import {
+  advance,
+  buildOf,
+  createRun,
+  type Build,
+  type Run,
+} from '../shared/sim/run';
+import { step } from '../shared/sim/step';
+import {
+  calm,
+  forcingAt,
+  SAMPLE_CONDITIONS as C,
+  TIDE_TICKS,
+  TPS,
+} from '../shared/sim/tide';
+import {
+  applyTool,
+  plantFlag,
+  sandUsed,
+  type Action,
+} from '../shared/sim/tools';
+import {
+  bucket,
+  crumble,
+  fail,
+  isMuted,
+  pat,
+  pourStart,
+  pourStop,
+  seaLevel,
+  seaStart,
+  seaStop,
+  setMuted,
+  splash,
+  unlockAudio,
+  wave,
+  win,
+} from './audio';
+import { createFx } from './canvas/fx';
+import { createBeach3D } from './three/scene';
+import { Dock, type Tool } from './ui/Dock';
+import { Hud } from './ui/Hud';
+import { ResultSheet } from './ui/ResultSheet';
+
+// The toy (v3): a 3D beach. Build with buckets, call the tide, then defend live with the sand
+// you kept back. ponytail: local only, no Devvit backend; T11 moves this into game.html.
+
+type Phase = 'build' | 'tide' | 'outro' | 'result';
+type Snapshot = { sand: Int32Array; hard: Int32Array; flag: number };
+type Game = {
+  phase: Phase;
+  world: World; // the beach while building
+  build: Build | null; // what was handed to the tide
+  run: Run | null;
+  actions: Action[]; // defence log, appended live during the tide
+  replay: boolean; // watching a finished run again: no new defence
+  tool: Tool | null;
+  fast: boolean;
+  undo: Snapshot[];
+};
+type Ui = {
+  phase: Phase;
+  tool: Tool | null;
+  fast: boolean;
+  replay: boolean;
+  muted: boolean;
+  hasFlag: boolean;
+  built: boolean;
+  canUndo: boolean;
+  sand: number; // 0..1 left
+  ticks: number;
+  survived: boolean;
+};
+type MedalInfo = {
+  ticks: number;
+  medal: 'bronze' | 'silver' | 'gold';
+  label: string;
+};
+
+const UNDO_LIMIT = 10;
+const OUTRO_MS = 1300;
+const PX = 6; // overlay pixels per particle unit
+// Ticks into each wave cycle when its crest reaches the castle (sound starts a little early).
+const WAVE_SOUND_AT = 40;
+const MEDALS: MedalInfo[] = [
+  { ticks: 10 * TPS, medal: 'bronze', label: 'Bronze' },
+  { ticks: 20 * TPS, medal: 'silver', label: 'Silver' },
+  { ticks: TIDE_TICKS, medal: 'gold', label: 'Gold' },
+];
+const FAIL_LINES = [
+  'The sea sends its regards.',
+  'Gone. Reduced to atoms.',
+  'Your moat was more of a suggestion.',
+  'The tide says thanks for the snack.',
+];
+const BUILD_TOOLS: { id: Tool; label: string }[] = [
+  { id: 'bucket', label: 'Bucket' },
+  { id: 'pour', label: 'Pour' },
+  { id: 'dig', label: 'Dig' },
+  { id: 'flag', label: 'Flag' },
+];
+const DEFEND_TOOLS = BUILD_TOOLS.filter((t) => t.id !== 'flag');
+
+const freshGame = (): Game => ({
+  phase: 'build',
+  world: createBeach(C.startLevel),
+  build: null,
+  run: null,
+  actions: [],
+  replay: false,
+  tool: 'bucket',
+  fast: false,
+  undo: [],
+});
+
+const sandLeft = (g: Game): number =>
+  g.run && g.phase !== 'build'
+    ? g.run.budget
+    : Math.max(0, C.budget - sandUsed(g.world.sand));
+
+const uiOf = (g: Game): Ui => ({
+  phase: g.phase,
+  tool: g.tool,
+  fast: g.fast,
+  replay: g.replay,
+  muted: isMuted(),
+  hasFlag: g.world.flag >= 0,
+  built: sandUsed(g.world.sand) > 0,
+  canUndo: g.undo.length > 0,
+  sand: sandLeft(g) / C.budget,
+  ticks: g.run?.ticks ?? 0,
+  survived: g.run?.survived ?? false,
+});
+
+const INITIAL_UI: Ui = {
+  phase: 'build',
+  tool: 'bucket',
+  fast: false,
+  replay: false,
+  muted: isMuted(),
+  hasFlag: false,
+  built: false,
+  canUndo: false,
+  sand: 1,
+  ticks: 0,
+  survived: false,
+};
+
+const seconds = (ticks: number): string => (ticks / TPS).toFixed(1);
+const medalFor = (ticks: number): MedalInfo | null =>
+  [...MEDALS].reverse().find((m) => ticks >= m.ticks) ?? null;
+const nextMedal = (ticks: number): MedalInfo | null =>
+  MEDALS.find((m) => ticks < m.ticks) ?? null;
+
+const hintFor = (ui: Ui): string => {
+  if (ui.phase === 'tide') {
+    return ui.replay
+      ? 'Replay'
+      : 'Defend! Tap to patch your walls with the sand you kept';
+  }
+  if (ui.phase !== 'build') return '';
+  if (!ui.built) return 'Tap the beach to set down a bucket tower';
+  if (!ui.hasFlag) return 'Stack towers, then plant your flag on top';
+  return 'Keep some sand to defend with, then bring the tide!';
+};
+
+const easeInOut = (t: number): number =>
+  t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+
+export const Toy = () => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const game = useRef<Game>(freshGame());
+  const [ui, setUi] = useState<Ui>(INITIAL_UI);
+  const sync = () => setUi(uiOf(game.current));
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const overlay = overlayRef.current;
+    if (!canvas || !overlay) return;
+    let beach: ReturnType<typeof createBeach3D>;
+    try {
+      beach = createBeach3D(canvas);
+    } catch (e) {
+      // no WebGL: say so in place of the beach instead of failing silently
+      if (errorRef.current) {
+        errorRef.current.textContent =
+          e instanceof Error ? e.message : 'This device cannot draw the beach.';
+        errorRef.current.hidden = false;
+      }
+      return;
+    }
+    const fx = createFx(overlay);
+    const ac = new AbortController();
+    const on = { signal: ac.signal };
+    document.addEventListener('pointerdown', unlockAudio, on);
+    seaStart(); // plays once the first tap unlocks audio
+    seaLevel(0.15);
+
+    const pointer = { down: false, x: 0, z: 0, valid: false };
+    const aim = (e: PointerEvent) => {
+      const cell = beach.pick(e.clientX, e.clientY);
+      pointer.valid = cell !== null;
+      if (cell) {
+        pointer.x = cell.x;
+        pointer.z = cell.z;
+      }
+    };
+    const puffAt = (
+      x: number,
+      z: number,
+      w: World,
+      kind: 'sand' | 'foam' | 'spark',
+      n: number
+    ) => {
+      const i = z * X + x;
+      const [sx, sy] = beach.project(
+        x,
+        ((w.ground[i] ?? 0) + (w.sand[i] ?? 0)) / UNIT,
+        z
+      );
+      fx.puff(sx / PX, sy / PX, kind, n);
+    };
+
+    // A tap: build actions change the beach now; defence is logged and applied on the next tick.
+    const tap = () => {
+      const g = game.current;
+      if (!pointer.valid || !g.tool) return;
+      if (g.phase === 'build') {
+        g.undo.push({
+          sand: g.world.sand.slice(),
+          hard: g.world.hard.slice(),
+          flag: g.world.flag,
+        });
+        if (g.undo.length > UNDO_LIMIT) g.undo.shift();
+        let changed = g.tool === 'pour' || g.tool === 'dig'; // these act while held
+        if (g.tool === 'flag') {
+          changed = plantFlag(g.world, pointer.x, pointer.z);
+          if (changed) pat();
+        } else if (g.tool === 'bucket') {
+          changed =
+            applyTool(g.world, 'bucket', pointer.x, pointer.z, sandLeft(g)) > 0;
+          if (changed) {
+            bucket();
+            puffAt(pointer.x, pointer.z, g.world, 'sand', 12);
+          }
+        }
+        if (!changed) g.undo.pop();
+        setUi(uiOf(g));
+      } else if (
+        g.phase === 'tide' &&
+        g.run &&
+        !g.replay &&
+        g.tool === 'bucket'
+      ) {
+        g.actions.push({
+          tick: g.run.ticks,
+          tool: 'bucket',
+          x: pointer.x,
+          z: pointer.z,
+        });
+        bucket();
+        puffAt(pointer.x, pointer.z, g.run.world, 'sand', 12);
+      }
+    };
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        aim(e);
+        pointer.down = true;
+        tap();
+      },
+      on
+    );
+    canvas.addEventListener('pointermove', aim, on);
+    const up = () => {
+      pointer.down = false;
+    };
+    canvas.addEventListener('pointerup', up, on);
+    canvas.addEventListener('pointercancel', up, on);
+
+    // Where the sea knocked packed sand off since the last look: puffs, crumbles, splashes.
+    const lastHard = new Int32Array(N);
+    const erosionFx = (w: World) => {
+      let lost = 0;
+      let shown = 0;
+      for (let i = 0; i < N; i++) {
+        const now = w.hard[i] ?? 0;
+        const d = (lastHard[i] ?? 0) - now;
+        lastHard[i] = now;
+        if (d <= 0) continue;
+        lost += d;
+        if (shown < 3 && Math.random() < 0.3) {
+          shown++;
+          const x = i % X;
+          puffAt(x, (i - x) / X, w, Math.random() < 0.5 ? 'sand' : 'foam', 5);
+        }
+      }
+      if (lost > 60) {
+        crumble(Math.min(1, lost / 400));
+        splash(Math.min(1, lost / 300));
+        fx.shake(Math.min(0.5, lost / 800));
+      }
+    };
+
+    let pouring = false;
+    let outroStart = 0;
+    let uiClock = 0;
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    let buildTick = 0;
+
+    const frame = (now: number) => {
+      const dt = Math.min(now - last, 100);
+      acc += dt;
+      last = now;
+      const g = game.current;
+      const canAct = g.phase === 'build' || (g.phase === 'tide' && !g.replay);
+      const holding =
+        canAct &&
+        pointer.down &&
+        pointer.valid &&
+        (g.tool === 'pour' || g.tool === 'dig');
+      const pourNow = holding && g.tool === 'pour' && sandLeft(g) > 0;
+      if (pourNow !== pouring) {
+        pouring = pourNow;
+        if (pouring) pourStart();
+        else pourStop();
+      }
+      while (acc >= 1000 / TPS) {
+        acc -= 1000 / TPS;
+        const tool = g.tool === 'dig' ? 'dig' : 'pour';
+        if (g.phase === 'build') {
+          if (holding)
+            applyTool(g.world, tool, pointer.x, pointer.z, sandLeft(g));
+          step(g.world, calm(C, buildTick++));
+        } else if (g.phase === 'tide' && g.run) {
+          const r = g.run;
+          if (holding)
+            g.actions.push({ tick: r.ticks, tool, x: pointer.x, z: pointer.z });
+          for (let s = g.fast ? 2 : 1; s > 0 && !r.over; s--) {
+            advance(r);
+            const t = r.ticks;
+            if (t % C.period === WAVE_SOUND_AT)
+              wave(0.45 + (0.55 * t) / TIDE_TICKS);
+            if (t === C.rogueTick + WAVE_SOUND_AT) {
+              wave(1);
+              fx.shake(0.9);
+            }
+            if (t % 30 === 0) seaLevel(0.15 + (0.85 * t) / TIDE_TICKS);
+            if (t % 6 === 0) erosionFx(r.world);
+          }
+          if (r.over) {
+            g.phase = 'outro';
+            outroStart = now;
+            const f = r.world.flag;
+            if (f >= 0) {
+              const fxc = f % X;
+              puffAt(
+                fxc,
+                (f - fxc) / X,
+                r.world,
+                r.survived ? 'spark' : 'foam',
+                r.survived ? 50 : 20
+              );
+            }
+            if (r.survived) win();
+            else {
+              fail();
+              fx.shake(0.5);
+            }
+            setUi(uiOf(g));
+          }
+        }
+      }
+
+      if (g.phase === 'outro' && now - outroStart > OUTRO_MS) {
+        g.phase = 'result';
+        setUi(uiOf(g));
+      }
+      const focused = g.phase === 'outro' || g.phase === 'result';
+      beach.focus(
+        focused ? easeInOut(Math.min(1, (now - outroStart) / OUTRO_MS)) : 0
+      );
+      fx.update(dt);
+      const [sx, sy] = fx.shakeOffset();
+      beach.shake(sx * 0.6, sy * 0.6);
+      const live = g.run && g.phase !== 'build' ? g.run : null;
+      beach.draw(
+        live ? live.world : g.world,
+        now / 1000,
+        live ? forcingAt(C, live.ticks).level : C.startLevel
+      );
+      fx.draw((x, y) => [x * PX, y * PX], PX);
+      // the HUD's numbers move every frame; React only needs them a few times a second
+      if (now - uiClock > 100) {
+        uiClock = now;
+        setUi(uiOf(g));
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      ac.abort();
+      pourStop();
+      seaStop();
+      beach.dispose();
+    };
+  }, []);
+
+  const pickTool = (t: Tool) => {
+    game.current.tool = t;
+    sync();
+  };
+  const undo = () => {
+    const g = game.current;
+    const s = g.undo.pop();
+    if (!s) return;
+    g.world.sand.set(s.sand);
+    g.world.hard.set(s.hard);
+    g.world.flag = s.flag;
+    sync();
+  };
+  const bringTide = () => {
+    const g = game.current;
+    g.build = buildOf(g.world);
+    g.actions = [];
+    g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
+    g.replay = false;
+    g.phase = 'tide';
+    if (g.tool === 'flag') g.tool = 'bucket';
+    sync();
+  };
+  const watchAgain = () => {
+    const g = game.current;
+    if (!g.build) return;
+    // same build, same defence log: the replay is identical by construction
+    g.run = createRun(g.build, C, g.actions.slice());
+    g.replay = true;
+    g.phase = 'tide';
+    sync();
+  };
+  const buildAgain = () => {
+    seaLevel(0.15);
+    game.current = freshGame();
+    sync();
+  };
+  const toggleMute = () => {
+    setMuted(!isMuted());
+    sync();
+  };
+  const toggleFast = () => {
+    game.current.fast = !game.current.fast;
+    sync();
+  };
+
+  const medal = medalFor(ui.ticks);
+  const goal = nextMedal(ui.ticks);
+  const fastButton = {
+    label: ui.fast ? 'Normal speed' : 'Fast-forward',
+    disabled: false,
+    onClick: toggleFast,
+  };
+  return (
+    <div className="relative h-dvh w-full overflow-hidden bg-[#F3C9A0] text-[#3A2A1F] select-none">
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 block h-full w-full touch-none"
+      />
+      <canvas
+        ref={overlayRef}
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      />
+      <p
+        ref={errorRef}
+        hidden
+        className="absolute inset-0 flex items-center justify-center bg-[#FFF8EC] p-6 text-center"
+      />
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto max-w-md p-3 [&>*]:pointer-events-auto">
+        <Hud
+          phase={
+            ui.phase === 'build'
+              ? 'build'
+              : ui.phase === 'tide'
+                ? 'tide'
+                : 'result'
+          }
+          sand={ui.sand}
+          sandLabel={`${Math.round(ui.sand * 100)}%`}
+          time={seconds(ui.ticks)}
+          tide={ui.ticks / TIDE_TICKS}
+          goal={
+            goal && ui.phase === 'tide'
+              ? `${goal.label} at ${seconds(goal.ticks)} s`
+              : null
+          }
+          muted={ui.muted}
+          onMute={toggleMute}
+        />
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto max-w-md p-3 [&>*]:pointer-events-auto">
+        {ui.phase === 'result' && (
+          <ResultSheet
+            headline={ui.survived ? 'TIDEPROOF!' : `${seconds(ui.ticks)} s`}
+            medal={medal?.medal ?? null}
+            line={
+              ui.survived
+                ? 'The sea gave up first.'
+                : (FAIL_LINES[ui.ticks % FAIL_LINES.length] ?? '')
+            }
+            next={goal ? `${goal.label} at ${seconds(goal.ticks)} s` : null}
+            onAgain={buildAgain}
+            onWatch={watchAgain}
+          />
+        )}
+        {ui.phase === 'build' && (
+          <Dock
+            tools={BUILD_TOOLS}
+            tool={ui.tool}
+            onTool={pickTool}
+            canUndo={ui.canUndo}
+            onUndo={undo}
+            hint={hintFor(ui)}
+            primary={{
+              label: 'BRING THE TIDE',
+              disabled: !ui.hasFlag,
+              onClick: bringTide,
+            }}
+          />
+        )}
+        {ui.phase === 'tide' && (
+          <Dock
+            tools={ui.replay ? [] : DEFEND_TOOLS}
+            tool={ui.tool}
+            onTool={pickTool}
+            canUndo={false}
+            onUndo={undo}
+            hint={hintFor(ui)}
+            primary={fastButton}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+const root = document.getElementById('root');
+if (root) {
+  createRoot(root).render(
+    <StrictMode>
+      <Toy />
+    </StrictMode>
+  );
+}
