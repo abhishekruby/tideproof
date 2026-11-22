@@ -135,3 +135,96 @@ export const makeSandTextures = (): {
 
   return { map, normalMap };
 };
+
+// Periodic quintic gradient (Perlin) noise on a [0, period) torus:
+// C2-continuous so its normal map has soft rounded ripples with zero grid creases.
+const gradDot = (
+  ix: number,
+  iy: number,
+  fx: number,
+  fy: number,
+  seed: number
+): number => {
+  const angle = hash2(ix, iy, seed) * Math.PI * 2;
+  return Math.cos(angle) * fx + Math.sin(angle) * fy;
+};
+
+const periodicPerlin = (
+  u: number,
+  v: number,
+  period: number,
+  seed: number
+): number => {
+  const gx = (((u % 1) + 1) % 1) * period;
+  const gy = (((v % 1) + 1) % 1) * period;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const fx = gx - x0;
+  const fy = gy - y0;
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+  const x1 = (x0 + 1) % period;
+  const y1 = (y0 + 1) % period;
+  const n00 = gradDot(x0, y0, fx, fy, seed);
+  const n10 = gradDot(x1, y0, fx - 1, fy, seed);
+  const n01 = gradDot(x0, y1, fx, fy - 1, seed);
+  const n11 = gradDot(x1, y1, fx - 1, fy - 1, seed);
+  return (n00 + (n10 - n00) * ux) * (1 - uy) + (n01 + (n11 - n01) * ux) * uy;
+};
+
+export const makeWaterNormals = (): THREE.CanvasTexture => {
+  const height = new Float32Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    const v = y / SIZE;
+    for (let x = 0; x < SIZE; x++) {
+      const u = x / SIZE;
+      // Gentle periodic domain warp turns isotropic cells into soft flowing ripples.
+      const wu = u + periodicPerlin(u, v, 5, 31) * 0.045;
+      const wv = v + periodicPerlin(u, v, 5, 67) * 0.045;
+      const h =
+        periodicPerlin(wu, wv, 6, 101) * 0.5 +
+        periodicPerlin(wu, wv, 11, 149) * 0.28 +
+        periodicPerlin(wu, wv, 19, 197) * 0.14 +
+        periodicPerlin(wu, wv, 32, 251) * 0.08;
+      height[y * SIZE + x] = h;
+    }
+  }
+
+  const [canvas, ctx] = makeCanvas();
+  const img = ctx.createImageData(SIZE, SIZE);
+  const px = img.data;
+  const strength = 5.2;
+
+  for (let y = 0; y < SIZE; y++) {
+    const ym = (y - 1) & MASK;
+    const yp = (y + 1) & MASK;
+    for (let x = 0; x < SIZE; x++) {
+      const xm = (x - 1) & MASK;
+      const xp = (x + 1) & MASK;
+      const dx =
+        ((height[y * SIZE + xp] ?? 0) - (height[y * SIZE + xm] ?? 0)) *
+        strength;
+      const dy =
+        ((height[yp * SIZE + x] ?? 0) - (height[ym * SIZE + x] ?? 0)) *
+        strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+
+      const o = (y * SIZE + x) * 4;
+      px[o] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      px[o + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      px[o + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      px[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const normalMap = new THREE.CanvasTexture(canvas);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.needsUpdate = true;
+  return normalMap;
+};
