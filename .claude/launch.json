@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "toy",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "toy"],
+      "port": 5173
+    }
+  ]
+}
