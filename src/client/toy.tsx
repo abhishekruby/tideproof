@@ -374,6 +374,14 @@ export const Toy = ({ online }: { online?: Online }) => {
       return;
     }
     beachRef.current = beach;
+    // the day's weather; the offline toy can preview any with ?sky=storm
+    const skyParam = new URLSearchParams(location.search).get('sky');
+    beach.setSky(
+      online?.today.sky ??
+        (skyParam === 'sunny' || skyParam === 'overcast' || skyParam === 'storm'
+          ? skyParam
+          : 'golden')
+    );
     const fx = createFx(overlay);
     const ac = new AbortController();
     const on = { signal: ac.signal };
