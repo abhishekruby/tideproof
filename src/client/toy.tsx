@@ -1,8 +1,7 @@
 import './index.css';
 import './fonts/fonts.css';
 
-import { StrictMode, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { useEffect, useRef, useState } from 'react';
 import {
   createBeach,
   N,
@@ -23,10 +22,19 @@ import { step } from '../shared/sim/step';
 import {
   calm,
   forcingAt,
-  SAMPLE_CONDITIONS as C,
+  SAMPLE_CONDITIONS,
   TIDE_TICKS,
   TPS,
+  type Conditions,
 } from '../shared/sim/tide';
+import type {
+  CastleResponse,
+  ChampionResponse,
+  Mine,
+  Score,
+  TodayResponse,
+} from '../shared/api';
+import { unpackBuild } from '../shared/codec';
 import {
   applyTool,
   bucketCost,
@@ -66,8 +74,29 @@ import { Dock, type Tool } from './ui/Dock';
 import { Hud } from './ui/Hud';
 import { ResultSheet } from './ui/ResultSheet';
 
-// The toy (v3): a 3D beach. Build with buckets, call the tide, then defend live with the sand
-// you kept back. ponytail: local only, no Devvit backend; T11 moves this into game.html.
+// The game: a 3D beach. Build with buckets, call the tide, then defend live with the sand you
+// kept back. On Reddit (game.tsx) the day's first tide is scored by the server; the local toy page
+// plays the sample day offline.
+
+// What the Reddit post hands the game. Absent = the offline toy.
+export type Online = {
+  today: TodayResponse;
+  submit: (build: Build, actions: Action[]) => Promise<CastleResponse>;
+  champion: () => Promise<ChampionResponse>;
+  share: () => Promise<void>;
+};
+type Scoring =
+  | { state: 'off' } // offline toy, logged out, or already scored today
+  | { state: 'ready' } // the next tide is today's scored one
+  | { state: 'sending' }
+  | { state: 'done'; me: Mine; top: Score[]; total: number }
+  | { state: 'error'; message: string };
+
+// ponytail: the day's conditions as a module value (one game per page); set before <Toy> mounts.
+let C: Conditions = SAMPLE_CONDITIONS;
+export const setConditions = (c: Conditions): void => {
+  C = c;
+};
 
 type Phase = 'build' | 'tide' | 'outro' | 'result';
 type Snapshot = {
@@ -89,6 +118,9 @@ type Game = {
   lastRun: Run | null; // the scored run, kept while its replay plays
   notice: string; // a short message that replaces the hint for a moment
   noticeUntil: number;
+  scored: boolean; // this tide is today's scored one
+  scoredRun: Run | null; // the run that was sent for scoring
+  watching: string; // replaying someone else's castle: their name
 };
 type Ui = {
   phase: Phase;
@@ -105,6 +137,8 @@ type Ui = {
   rogueSoon: boolean;
   aboveTide: boolean; // some of the castle stands above the high-tide line
   notice: string;
+  watching: string;
+  scoredRun: boolean; // the run on screen is today's scored one
 };
 type MedalInfo = {
   ticks: number;
@@ -150,6 +184,9 @@ const freshGame = (): Game => ({
   lastRun: null,
   notice: '',
   noticeUntil: 0,
+  scored: false,
+  scoredRun: null,
+  watching: '',
 });
 
 const sandLeft = (g: Game): number =>
@@ -176,6 +213,8 @@ const uiOf = (g: Game): Ui => ({
     (g.run?.ticks ?? 0) < C.rogueTick,
   aboveTide: g.world.sand.some((s, i) => s > 0 && top(g.world, i) > C.maxLevel),
   notice: performance.now() < g.noticeUntil ? g.notice : '',
+  watching: g.watching,
+  scoredRun: g.run !== null && g.run === g.scoredRun,
 });
 
 const INITIAL_UI: Ui = {
@@ -193,6 +232,8 @@ const INITIAL_UI: Ui = {
   rogueSoon: false,
   aboveTide: false,
   notice: '',
+  watching: '',
+  scoredRun: false,
 };
 
 const seconds = (ticks: number): string => (ticks / TPS).toFixed(1);
@@ -205,7 +246,7 @@ const hintFor = (ui: Ui): string => {
   if (ui.notice) return ui.notice;
   const empty = ui.sand < 0.02;
   if (ui.phase === 'tide') {
-    if (ui.replay) return 'Replay';
+    if (ui.replay) return ui.watching ? `u/${ui.watching}'s castle` : 'Replay';
     if (empty) return 'Out of sand. Hold on, Pip!';
     return ui.rogueSoon
       ? 'Rogue wave! Patch the front wall!'
@@ -264,7 +305,7 @@ const buzz = (ms: number): void => {
 const easeInOut = (t: number): number =>
   t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 
-export const Toy = () => {
+export const Toy = ({ online }: { online?: Online }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -272,6 +313,39 @@ export const Toy = () => {
   const game = useRef<Game>(freshGame());
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const sync = () => setUi(uiOf(game.current));
+  const [scoring, setScoring] = useState<Scoring>(() =>
+    online?.today.username && !online.today.me
+      ? { state: 'ready' }
+      : { state: 'off' }
+  );
+  // the frame loop runs outside React: it reaches the latest scoring state through this
+  const scoringRef = useRef(scoring);
+  const [mine, setMine] = useState<Mine | null>(online?.today.me ?? null);
+  const [board, setBoard] = useState<{ top: Score[]; total: number }>({
+    top: online?.today.top ?? [],
+    total: online?.today.total ?? 0,
+  });
+  const submit = (g: Game) => {
+    if (!online || !g.build) return;
+    setScoring({ state: 'sending' });
+    online.submit(g.build, g.actions.slice()).then(
+      (r) => {
+        setScoring({ state: 'done', ...r });
+        setMine(r.me);
+        setBoard({ top: r.top, total: r.total });
+      },
+      (e: unknown) =>
+        setScoring({
+          state: 'error',
+          message: e instanceof Error ? e.message : 'Could not save your score',
+        })
+    );
+  };
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    scoringRef.current = scoring;
+    submitRef.current = submit;
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -623,6 +697,11 @@ export const Toy = () => {
           }
           if (r.over) {
             g.phase = 'outro';
+            if (g.scored && !g.replay) {
+              g.scored = false;
+              g.scoredRun = r;
+              submitRef.current(g);
+            }
             outroStart = now;
             const f = r.world.flag;
             if (f >= 0) {
@@ -648,6 +727,12 @@ export const Toy = () => {
 
       if (g.phase === 'outro' && now - outroStart > OUTRO_MS) {
         g.phase = 'result';
+        if (g.replay && g.lastRun) {
+          // a replay ends on the player's own result, not the replayed one
+          g.run = g.lastRun;
+          g.replay = false;
+          g.watching = '';
+        }
         setUi(uiOf(g));
       }
       const focused = g.phase === 'outro' || g.phase === 'result';
@@ -737,27 +822,46 @@ export const Toy = () => {
     g.actions = [];
     g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
     g.replay = false;
+    g.scored = scoringRef.current.state === 'ready';
     g.phase = 'tide';
     if (g.tool === 'flag') g.tool = 'bucket';
     sync();
   };
-  const watchAgain = () => {
+  // same build, same defence log: a replay is identical to the run by construction
+  const replay = (build: Build, actions: Action[], who: string) => {
     const g = game.current;
-    if (!g.build) return;
-    // same build, same defence log: the replay is identical by construction
     if (!g.replay) g.lastRun = g.run;
-    g.run = createRun(g.build, C, g.actions.slice());
+    g.run = createRun(build, C, actions.slice());
     g.replay = true;
+    g.watching = who;
     g.fast = false;
     g.phase = 'tide';
     seaLevel(0.15);
     beachRef.current?.resetView();
     sync();
   };
+  const watchAgain = () => {
+    const g = game.current;
+    if (g.build) replay(g.build, g.actions, '');
+  };
+  const [champLoading, setChampLoading] = useState(false);
+  const watchChampion = () => {
+    if (!online || champLoading) return;
+    setChampLoading(true);
+    void online
+      .champion()
+      .then((c) => {
+        const build = c ? unpackBuild(c.build) : null;
+        if (c && build) replay(build, c.actions, c.name);
+      })
+      .finally(() => setChampLoading(false));
+  };
   const skipReplay = () => {
     const g = game.current;
     if (!g.lastRun) return;
     g.run = g.lastRun;
+    g.replay = false;
+    g.watching = '';
     g.phase = 'result';
     sync();
   };
@@ -793,6 +897,37 @@ export const Toy = () => {
 
   const medal = medalFor(ui.ticks);
   const goal = nextMedal(ui.ticks);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shared, setShared] = useState(false);
+  const share = () => {
+    if (!online || shareBusy) return;
+    setShareBusy(true);
+    void online
+      .share()
+      .then(() => setShared(true))
+      .finally(() => setShareBusy(false));
+  };
+  const rankLine = (m: Mine, total: number): string =>
+    `#${m.rank} of ${total} today${m.streak > 1 ? ` · 🔥 ${m.streak}-day streak` : ''}`;
+  const status = ((): string | null => {
+    if (!online) return null;
+    if (!online.today.username)
+      return 'Practice run. Log in to Reddit to score.';
+    if (ui.scoredRun) {
+      if (scoring.state === 'sending') return 'Saving your score…';
+      if (scoring.state === 'error') return scoring.message;
+      if (scoring.state === 'done') return rankLine(scoring.me, scoring.total);
+    }
+    return mine
+      ? `Practice. Today's score: ${seconds(mine.ticks)} s, ${rankLine(mine, board.total)}`
+      : null;
+  })();
+  const showChampion =
+    !!online && board.top.length > 0 && board.top[0]?.name !== mine?.name;
+  const showShare = !!online && !!mine && !shared;
+  const badge = online
+    ? `Day ${online.today.number} · ${online.today.name} · ${scoring.state === 'ready' ? 'scored try' : 'practice'}`
+    : null;
   const fastButton: {
     label: string;
     disabled: boolean;
@@ -840,6 +975,7 @@ export const Toy = () => {
           }
           muted={ui.muted}
           onMute={toggleMute}
+          badge={badge}
         />
       </div>
 
@@ -859,10 +995,36 @@ export const Toy = () => {
                 ? `${seconds(goal.ticks - ui.ticks)} s from ${goal.label}`
                 : null
             }
-            againLabel="Tweak & retry"
+            againLabel={online && mine ? 'Practice: retry' : 'Tweak & retry'}
             onAgain={retry}
             onWatch={watchAgain}
             onNew={buildAgain}
+            status={status}
+            board={board.top.slice(0, 3).map((r) => ({
+              name: r.name,
+              time: r.survived ? 'Tideproof!' : `${seconds(r.ticks)} s`,
+              me: r.name === mine?.name,
+            }))}
+            extras={[
+              ...(showChampion
+                ? [
+                    {
+                      label: '👑 Watch champion',
+                      onClick: watchChampion,
+                      busy: champLoading,
+                    },
+                  ]
+                : []),
+              ...(showShare
+                ? [
+                    {
+                      label: '💬 Post my castle',
+                      onClick: share,
+                      busy: shareBusy,
+                    },
+                  ]
+                : []),
+            ]}
           />
         )}
         {ui.phase === 'build' && (
@@ -903,12 +1065,3 @@ export const Toy = () => {
     </div>
   );
 };
-
-const root = document.getElementById('root');
-if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <Toy />
-    </StrictMode>
-  );
-}

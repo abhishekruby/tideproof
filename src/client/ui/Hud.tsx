@@ -9,6 +9,7 @@ export type HudProps = {
   goal: string | null;
   muted: boolean;
   onMute: () => void;
+  badge?: string | null; // "Day 3 · Restless Sea · scored try"
 };
 
 const clamp01 = (v: number): number =>
@@ -178,6 +179,7 @@ export const Hud = ({
   goal,
   muted,
   onMute,
+  badge = null,
 }: HudProps) => {
   const sandPct = Math.round(clamp01(sand) * 100);
   const tidePct = Math.round(clamp01(tide) * 100);
@@ -185,6 +187,11 @@ export const Hud = ({
   return (
     <header className="pointer-events-none flex w-full max-w-[430px] items-start justify-between gap-3 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] text-[#3A2A1F] select-none">
       <div className="min-w-0 flex-1">
+        {phase === 'build' && badge && (
+          <p className="pointer-events-none mb-1.5 flex w-fit max-w-full rounded-full bg-[#FFF8EC]/88 px-3 py-1 text-xs font-semibold text-[#3A2A1F]/85 shadow-[0_4px_14px_-6px_rgba(58,42,31,0.2)] ring-1 ring-white/55">
+            <span className="truncate">{badge}</span>
+          </p>
+        )}
         {phase === 'build' && (
           <div
             role="progressbar"

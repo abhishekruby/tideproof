@@ -1,93 +1,181 @@
 import { Hono } from 'hono';
-import { context, redis, reddit } from '@devvit/web/server';
+import { context, reddit, redis } from '@devvit/web/server';
 import type {
-  DecrementResponse,
-  IncrementResponse,
-  InitResponse,
+  CastleResponse,
+  ChampionResponse,
+  ErrorResponse,
+  Mine,
+  Score,
+  ShareResponse,
+  TodayResponse,
 } from '../../shared/api';
-
-type ErrorResponse = {
-  status: 'error';
-  message: string;
-};
+import { packBuild, parseActions, unpackBuild } from '../../shared/codec';
+import { msToNextDay, today } from '../../shared/day';
+import { buildCost, runTide } from '../../shared/sim/run';
+import { TIDE_TICKS, TPS } from '../../shared/sim/tide';
+import {
+  castleKey,
+  champion,
+  playedKey,
+  scoreOf,
+  scoresKey,
+  splitScore,
+  TTL_S,
+  ttl,
+} from '../core/keys';
 
 export const api = new Hono();
 
-api.get('/init', async (c) => {
-  const { postId } = context;
+const TOP = 5;
 
-  if (!postId) {
-    console.error('API Init Error: postId not found in devvit context');
+const topOf = async (day: string): Promise<Score[]> => {
+  const rows = await redis.zRange(scoresKey(day), 0, TOP - 1, {
+    by: 'rank',
+    reverse: true,
+  });
+  return rows.map((r) => ({ name: r.member, ...splitScore(r.score) }));
+};
+
+// rank 1 = best; null if they haven't scored today
+const mineOf = async (day: string, name: string): Promise<Mine | null> => {
+  const [score, rank, total, user] = await Promise.all([
+    redis.zScore(scoresKey(day), name),
+    redis.zRank(scoresKey(day), name),
+    redis.zCard(scoresKey(day)),
+    redis.hGetAll(`user:${name}`),
+  ]);
+  if (score === undefined || rank === undefined) return null;
+  return {
+    name,
+    ...splitScore(score),
+    rank: total - rank,
+    streak: Number(user.streak ?? 0) || 1,
+  };
+};
+
+api.get('/today', async (c) => {
+  const day = today();
+  const name = (await reddit.getCurrentUsername()) ?? null;
+  const [me, top, total] = await Promise.all([
+    name ? mineOf(day.key, name) : null,
+    topOf(day.key),
+    redis.zCard(scoresKey(day.key)),
+  ]);
+  return c.json<TodayResponse>({
+    day: day.key,
+    number: day.number,
+    name: day.name,
+    conditions: day.conditions,
+    username: name,
+    me,
+    top,
+    total,
+    nextInMs: msToNextDay(),
+  });
+});
+
+// The scored tide: the server replays the build and the defence log itself, so the score can't be
+// faked by a modified client. One per player per day.
+api.post('/castle', async (c) => {
+  const name = await reddit.getCurrentUsername();
+  if (!name) return c.json<ErrorResponse>({ error: 'Log in to score' }, 401);
+  const body: unknown = await c.req.json().catch(() => null);
+  if (typeof body !== 'object' || body === null)
+    return c.json<ErrorResponse>({ error: 'Bad request' }, 400);
+  const day = today();
+  if (!('day' in body) || body.day !== day.key)
+    return c.json<ErrorResponse>({ error: 'A new tide came in. Reload!' }, 409);
+  const build = unpackBuild('build' in body ? body.build : null);
+  if (!build) return c.json<ErrorResponse>({ error: 'Bad castle' }, 400);
+  if (buildCost(build) > day.conditions.budget)
     return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required but missing from context',
-      },
+      { error: 'More sand than the bucket holds' },
       400
     );
-  }
+  const actions = parseActions('actions' in body ? body.actions : null);
 
+  // claim today's one attempt first, so two quick requests can't both score
+  if (!(await redis.hSetNX(playedKey(day.key), name, '1')))
+    return c.json<ErrorResponse>({ error: 'Already scored today' }, 409);
+  await redis.expire(playedKey(day.key), TTL_S);
+
+  const result = runTide(build, day.conditions, actions);
+  const ticks = Math.min(result.ticks, TIDE_TICKS);
+  await redis.zAdd(scoresKey(day.key), {
+    member: name,
+    score: scoreOf(ticks, result.survived, result.sandLeft),
+  });
+  await redis.expire(scoresKey(day.key), TTL_S);
+  await redis.set(
+    castleKey(day.key, name),
+    JSON.stringify({ build: packBuild(build), actions }),
+    { expiration: ttl() }
+  );
+
+  // streak: consecutive days with a scored castle
+  const user = await redis.hGetAll(`user:${name}`);
+  const last = Number(user.last ?? 0);
+  const streak =
+    last === day.number - 1
+      ? Number(user.streak ?? 0) + 1
+      : last === day.number
+        ? Number(user.streak ?? 1)
+        : 1;
+  await redis.hSet(`user:${name}`, {
+    last: String(day.number),
+    streak: String(streak),
+    best: String(Math.max(Number(user.best ?? 0), ticks)),
+  });
+
+  const [me, top, total] = await Promise.all([
+    mineOf(day.key, name),
+    topOf(day.key),
+    redis.zCard(scoresKey(day.key)),
+  ]);
+  if (!me) return c.json<ErrorResponse>({ error: 'Score not saved' }, 500);
+  return c.json<CastleResponse>({ me: { ...me, streak }, top, total });
+});
+
+// Today's best castle, to watch its tide.
+api.get('/champion', async (c) => {
+  return c.json<ChampionResponse>(await champion(today().key));
+});
+
+// Posts the player's result as a comment under the post: the comment section is the beach.
+api.post('/share', async (c) => {
+  const name = await reddit.getCurrentUsername();
+  const { postId } = context;
+  if (!name || !postId)
+    return c.json<ShareResponse>(
+      { ok: false, message: 'Log in to share' },
+      401
+    );
+  const day = today();
+  const me = await mineOf(day.key, name);
+  if (!me)
+    return c.json<ShareResponse>(
+      { ok: false, message: 'Score a castle first' },
+      400
+    );
+  const total = await redis.zCard(scoresKey(day.key));
+  const medal = me.survived
+    ? '🥇 TIDEPROOF!'
+    : me.ticks >= 20 * TPS
+      ? '🥈'
+      : me.ticks >= 10 * TPS
+        ? '🥉'
+        : '💦';
+  const time = (me.ticks / TPS).toFixed(1);
+  const text = `🏰 Tideproof Day ${day.number} (${day.name}): my castle lasted **${time} s** ${medal}  \n#${me.rank} of ${total} today 🌊`;
   try {
-    const [count, username] = await Promise.all([
-      redis.get('count'),
-      reddit.getCurrentUsername(),
-    ]);
-
-    return c.json<InitResponse>({
-      type: 'init',
-      postId: postId,
-      count: count ? parseInt(count) : 0,
-      username: username ?? 'anonymous',
+    await reddit.submitComment({ id: postId, text, runAs: 'USER' });
+  } catch {
+    // user actions not allowed here: the app posts it, naming them
+    await reddit.submitComment({
+      id: postId,
+      text: `u/${name}: ${text}`,
+      runAs: 'APP',
     });
-  } catch (error) {
-    console.error(`API Init Error for post ${postId}:`, error);
-    let errorMessage = 'Unknown error during initialization';
-    if (error instanceof Error) {
-      errorMessage = `Initialization failed: ${error.message}`;
-    }
-    return c.json<ErrorResponse>(
-      { status: 'error', message: errorMessage },
-      400
-    );
   }
-});
-
-api.post('/increment', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
-    );
-  }
-
-  const count = await redis.incrBy('count', 1);
-  return c.json<IncrementResponse>({
-    count,
-    postId,
-    type: 'increment',
-  });
-});
-
-api.post('/decrement', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
-    );
-  }
-
-  const count = await redis.incrBy('count', -1);
-  return c.json<DecrementResponse>({
-    count,
-    postId,
-    type: 'decrement',
-  });
+  return c.json<ShareResponse>({ ok: true, message: 'Posted to the comments' });
 });
