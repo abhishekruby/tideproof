@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { N, UNIT, WS, X, Z, type World } from '../../shared/sim/beach';
 import { createKnight, type Mood } from './knight';
+import type { Sky } from '../../shared/day';
 import skyUrl from '../assets/sky.jpg';
 import sandUrl from '../assets/sand.jpg';
 import sandNormalUrl from '../assets/sand-normal.jpg';
@@ -26,7 +27,8 @@ export type Beach3D = {
   hop: () => void;
   setOneFingerOrbit: (on: boolean) => void; // off while a drag tool (pour, dig) is in hand
   bucketDrop: (x: number, z: number) => void;
-  tideMark: (level: number | null) => void; // a ghost sheet at peak tide while building
+  tideMark: (level: number | null) => void;
+  setSky: (sky: Sky) => void; // the day's light and weather // a ghost sheet at peak tide while building
   focus: (k: number) => void; // 0 = free camera, 0..1 = moving in on the flag, 1 = there
   resetView: () => void;
   shake: (dx: number, dy: number) => void;
@@ -67,6 +69,69 @@ const SEA_SHALLOW = new THREE.Color(0.37, 0.82, 0.77); // = the ocean shader's s
 const SEA_DEEP = new THREE.Color(0x0e5a6e);
 const FOAM = new THREE.Color(0xf4f7f4);
 const FOG = new THREE.Color(0xbfc2bf); // the photo's horizon haze over the sea
+
+type SkyLook = {
+  sun: number;
+  sunI: number;
+  hemi: number;
+  hemiI: number;
+  exposure: number;
+  bg: number; // sky photo brightness
+  env: number; // reflections
+  fog: number;
+  fogNear: number;
+  fogFar: number;
+};
+const SKY_LOOKS: Record<Sky, SkyLook> = {
+  sunny: {
+    sun: 0xfff0dc,
+    sunI: 2.6,
+    hemi: 0xd6e8f6,
+    hemiI: 0.45,
+    exposure: 0.86,
+    bg: 1.05,
+    env: 1,
+    fog: 0xc4cacb,
+    fogNear: 200,
+    fogFar: 2600,
+  },
+  golden: {
+    sun: 0xffd6a8,
+    sunI: 2.2,
+    hemi: 0xcfe0f0,
+    hemiI: 0.35,
+    exposure: 0.78,
+    bg: 1,
+    env: 1,
+    fog: 0xbfc2bf,
+    fogNear: 180,
+    fogFar: 2400,
+  },
+  overcast: {
+    sun: 0xe2e6ea,
+    sunI: 1.15,
+    hemi: 0xc8d2da,
+    hemiI: 0.75,
+    exposure: 0.74,
+    bg: 0.72,
+    env: 0.8,
+    fog: 0xa9afb2,
+    fogNear: 160,
+    fogFar: 1500,
+  },
+  storm: {
+    sun: 0xbfc8d2,
+    sunI: 0.75,
+    hemi: 0xa4b2be,
+    hemiI: 0.7,
+    exposure: 0.66,
+    bg: 0.45,
+    env: 0.6,
+    fog: 0x7f888e,
+    fogNear: 120,
+    fogFar: 900,
+  },
+};
 
 const clampX = (x: number): number => Math.min(X - 1, Math.max(0, x));
 const clampZ = (z: number): number => Math.min(Z - 1, Math.max(0, z));
@@ -340,7 +405,25 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = 0.04;
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xcfe0f0, 0xb08a60, 0.35));
+  const hemi = new THREE.HemisphereLight(0xcfe0f0, 0xb08a60, 0.35);
+  scene.add(hemi);
+
+  // The day's weather: the same photo sky, relit. Rougher tides get greyer, darker days.
+  const setSky = (sky: Sky): void => {
+    const p = SKY_LOOKS[sky];
+    sun.color.set(p.sun);
+    sun.intensity = p.sunI;
+    hemi.color.set(p.hemi);
+    hemi.intensity = p.hemiI;
+    renderer.toneMappingExposure = p.exposure;
+    scene.backgroundIntensity = p.bg;
+    scene.environmentIntensity = p.env;
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.set(p.fog);
+      scene.fog.near = p.fogNear;
+      scene.fog.far = p.fogFar;
+    }
+  };
 
   const sandGeo = gridGeometry(3);
   const sandMat = new THREE.MeshStandardMaterial({
@@ -1026,6 +1109,7 @@ export const createBeach3D = (canvas: HTMLCanvasElement): Beach3D => {
       if (level !== null) postBand.position.y = level / UNIT - POST_AT.y;
     },
     focus,
+    setSky,
     resetView: () => {
       focusing = false;
       focusDone = false;

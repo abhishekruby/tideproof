@@ -18,21 +18,22 @@ Built for Reddit's Game of the Day Hackathon 2026 on Devvit Web.
 4. **Keep some sand back.** When you tap **Bring the tide**, the waves roll in for 30 seconds. You can still patch breaches with the sand you saved.
 5. **Score.** You get 🥉 at 10 s, 🥈 at 20 s, and 🥇 **TIDEPROOF!** if Pip is still dry when the tide turns.
 
-Your **first tide each day is your score**. After that, play as many practice tides as you like.
+You get **3 scored tides a day, and your best one counts**. Watch how the sea broke your castle, tweak it, try again. After that, practice as much as you like.
 
 ## What makes each day different
 Every day at 00:00 UTC a new post opens a new tide, generated from the date, so it's the same for everyone:
 - its name (*Glassy Morning*, *Choppy Waters*, *King Tide*…);
 - the high-tide height, wave size and rhythm;
 - a **rogue wave** at a set second (the post warns you);
-- the amount of sand in your bucket.
+- the amount of sand in your bucket;
+- the light and weather: bright early in the week, grey and stormy by the King Tide.
 
 Difficulty follows the week: Monday is gentle, and Sunday is the **King Tide**. An automated test plays a reference castle and a lazy single tower on every day of the week, so every day can be beaten but is never a free win.
 
 ## Community
 - **Leaderboard:** your rank today ("#4 of 31"), the top castles, and your 🔥 daily streak.
-- **👑 Watch the champion:** replay today's best castle and watch exactly how it survived. Replays are exact, because the simulation is deterministic.
-- **💬 Post my castle:** share your time and medal in the comments. The comment section becomes the day's beach.
+- **👑 Watch any castle:** tap the champion, or any name on the board, to replay their tide and steal their idea. Replays are exact, because the simulation is deterministic.
+- **💬 Post my castle:** share a spoiler-free emoji strip of your tide (`🏰🏰🏰🌊🌊`) with your time and rank. The comment section becomes the day's beach.
 - **Yesterday's champion** is named in a pinned comment on the new day's post and gets the 👑 Tideproof flair.
 
 ## Fair by design
