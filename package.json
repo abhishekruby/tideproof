@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "deploy": "npm run test:types && npm run lint && devvit upload",
-    "dev": "devvit playtest",
+    "deploy": "npm run test:types && npm run lint && NODE_OPTIONS=--no-network-family-autoselection devvit upload",
+    "dev": "NODE_OPTIONS=--no-network-family-autoselection devvit playtest",
     "launch": "npm run deploy && devvit publish",
     "lint": "eslint 'src/**/*.{ts,tsx}'",
     "login": "devvit login",
