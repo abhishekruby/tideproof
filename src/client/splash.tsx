@@ -5,6 +5,7 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { TodayResponse } from '../shared/api';
+import shot from './assets/splash.jpg';
 
 // The inline post in the feed: tap-only (no drags, no scrolling), light (no three.js, no sim).
 // Shows today's tide at a glance and one button into the game.
@@ -30,89 +31,18 @@ const hours = (ms: number): string => {
   return h >= 1 ? `${h} h` : `${Math.max(1, Math.round(ms / 60_000))} min`;
 };
 
+// A real frame of the game (captured from the 3D beach), so the feed shows what you'll play.
 const Scene = () => (
-  <svg
-    aria-hidden="true"
-    className="absolute inset-0 h-full w-full"
-    viewBox="0 0 400 300"
-    preserveAspectRatio="xMidYMid slice"
-  >
-    <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#7EC3E0" />
-        <stop offset="0.55" stopColor="#CFE7EE" />
-        <stop offset="1" stopColor="#F6E3C6" />
-      </linearGradient>
-      <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#2F7FA6" />
-        <stop offset="1" stopColor="#5CC1C4" />
-      </linearGradient>
-      <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#E9CB98" />
-        <stop offset="1" stopColor="#D2A86F" />
-      </linearGradient>
-      <radialGradient id="sun" cx="0.78" cy="0.22" r="0.35">
-        <stop offset="0" stopColor="#FFF6D8" stopOpacity="0.95" />
-        <stop offset="1" stopColor="#FFF6D8" stopOpacity="0" />
-      </radialGradient>
-    </defs>
-    <rect width="400" height="300" fill="url(#sky)" />
-    <rect width="400" height="300" fill="url(#sun)" />
-    <path d="M0 150 H400 V215 H0Z" fill="url(#sea)" />
-    <g className="tp-swell" stroke="#F4FBFB" strokeLinecap="round" fill="none">
-      <path
-        d="M-20 172 q25 -8 50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0 t50 0"
-        strokeOpacity="0.55"
-        strokeWidth="2"
-      />
-      <path
-        d="M-40 192 q30 -9 60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0 t60 0"
-        strokeOpacity="0.8"
-        strokeWidth="3"
-      />
-    </g>
-    <path
-      d="M0 206 C70 196 130 214 200 204 C270 194 330 212 400 202 V300 H0Z"
-      fill="#F4FBFB"
-      opacity="0.85"
+  <>
+    <img
+      src={shot}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      className="tp-drift absolute inset-0 h-full w-full object-cover object-[45%_40%]"
     />
-    <path
-      d="M0 212 C80 204 140 220 210 210 C280 200 340 216 400 208 V300 H0Z"
-      fill="url(#sand)"
-    />
-    {/* a small castle with Pip's banner */}
-    <g transform="translate(250 196)">
-      <path
-        d="M0 52 V18 h8 v-6 h6 v6 h8 v-6 h6 v6 h8 V52Z"
-        fill="#D9B27C"
-        stroke="#9C7346"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M36 52 V4 h6 v-5 h5 v5 h6 v-5 h5 v5 h6 V52Z"
-        fill="#E4C08A"
-        stroke="#9C7346"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M70 52 V22 h7 v-5 h6 v5 h7 V52Z"
-        fill="#D9B27C"
-        stroke="#9C7346"
-        strokeWidth="1.5"
-      />
-      <path d="M52 -1 V-26" stroke="#5B3A22" strokeWidth="2" />
-      <path d="M52 -26 L70 -20 L52 -14Z" fill="#E4572E" />
-      <rect
-        x="46"
-        y="32"
-        width="12"
-        height="20"
-        rx="6"
-        fill="#9C7346"
-        opacity="0.55"
-      />
-    </g>
-  </svg>
+    <div className="absolute inset-0 bg-gradient-to-b from-[#1E3C50]/45 via-transparent to-[#3A2A1F]/35" />
+  </>
 );
 
 export const Splash = () => {
@@ -128,11 +58,11 @@ export const Splash = () => {
   const best = t?.top[0];
   const c = t?.conditions;
   return (
-    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden text-[#3A2A1F] select-none">
+    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#B9A27E] text-[#3A2A1F] select-none">
       <style>{`
-        @keyframes tp-swell { from { transform: translateX(0) } to { transform: translateX(-50px) } }
-        .tp-swell { animation: tp-swell 6s linear infinite }
-        @media (prefers-reduced-motion: reduce) { .tp-swell { animation: none } }
+        @keyframes tp-drift { from { transform: scale(1.04) } to { transform: scale(1.1) translateX(-1.5%) } }
+        .tp-drift { animation: tp-drift 14s ease-in-out infinite alternate }
+        @media (prefers-reduced-motion: reduce) { .tp-drift { animation: none } }
       `}</style>
       <Scene />
 
