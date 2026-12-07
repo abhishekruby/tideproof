@@ -1,4 +1,5 @@
 import type { PackedBuild } from './codec.ts';
+import type { Sky } from './day.ts';
 import type { Conditions } from './sim/tide.ts';
 import type { Action } from './sim/tools.ts';
 
@@ -11,7 +12,9 @@ export type TodayResponse = {
   day: string;
   number: number;
   name: string; // the tide's name
+  sky: Sky;
   conditions: Conditions;
+  triesLeft: number; // scored tides left today
   username: string | null; // null = logged out: practice only
   me: Mine | null;
   top: Score[]; // today's best few
@@ -24,7 +27,15 @@ export type CastleRequest = {
   build: PackedBuild;
   actions: Action[];
 };
-export type CastleResponse = { me: Mine; top: Score[]; total: number };
+export type CastleResponse = {
+  me: Mine; // best of today
+  top: Score[];
+  total: number;
+  triesLeft: number;
+  ticks: number; // this try
+  survived: boolean;
+  best: boolean; // this try beat the earlier ones
+};
 
 export type ChampionResponse = {
   name: string;

@@ -82,14 +82,14 @@ import { ResultSheet } from './ui/ResultSheet';
 export type Online = {
   today: TodayResponse;
   submit: (build: Build, actions: Action[]) => Promise<CastleResponse>;
-  champion: () => Promise<ChampionResponse>;
+  castle: (name?: string) => Promise<ChampionResponse>; // no name = the champion
   share: () => Promise<void>;
 };
+// What happened to the last scored tide.
 type Scoring =
-  | { state: 'off' } // offline toy, logged out, or already scored today
-  | { state: 'ready' } // the next tide is today's scored one
+  | { state: 'idle' }
   | { state: 'sending' }
-  | { state: 'done'; me: Mine; top: Score[]; total: number }
+  | ({ state: 'done' } & CastleResponse)
   | { state: 'error'; message: string };
 
 // ponytail: the day's conditions as a module value (one game per page); set before <Toy> mounts.
@@ -313,13 +313,21 @@ export const Toy = ({ online }: { online?: Online }) => {
   const game = useRef<Game>(freshGame());
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
   const sync = () => setUi(uiOf(game.current));
-  const [scoring, setScoring] = useState<Scoring>(() =>
-    online?.today.username && !online.today.me
-      ? { state: 'ready' }
-      : { state: 'off' }
+  const [scoring, setScoring] = useState<Scoring>({ state: 'idle' });
+  const [triesLeft, setTriesLeft] = useState(
+    online?.today.username ? online.today.triesLeft : 0
   );
-  // the frame loop runs outside React: it reaches the latest scoring state through this
-  const scoringRef = useRef(scoring);
+  const canScore = triesLeft > 0 && scoring.state !== 'sending';
+  // the tide button reads this outside a render
+  const canScoreRef = useRef(canScore);
+  const [nextTide] = useState(() =>
+    online
+      ? new Date(Date.now() + online.today.nextInMs).toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : ''
+  );
   const [mine, setMine] = useState<Mine | null>(online?.today.me ?? null);
   const [board, setBoard] = useState<{ top: Score[]; total: number }>({
     top: online?.today.top ?? [],
@@ -331,6 +339,7 @@ export const Toy = ({ online }: { online?: Online }) => {
     online.submit(g.build, g.actions.slice()).then(
       (r) => {
         setScoring({ state: 'done', ...r });
+        setTriesLeft(r.triesLeft);
         setMine(r.me);
         setBoard({ top: r.top, total: r.total });
       },
@@ -343,7 +352,7 @@ export const Toy = ({ online }: { online?: Online }) => {
   };
   const submitRef = useRef(submit);
   useEffect(() => {
-    scoringRef.current = scoring;
+    canScoreRef.current = canScore;
     submitRef.current = submit;
   });
 
@@ -823,7 +832,7 @@ export const Toy = ({ online }: { online?: Online }) => {
     g.actions = [];
     g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
     g.replay = false;
-    g.scored = scoringRef.current.state === 'ready';
+    g.scored = canScoreRef.current;
     g.phase = 'tide';
     if (g.tool === 'flag') g.tool = 'bucket';
     sync();
@@ -846,11 +855,11 @@ export const Toy = ({ online }: { online?: Online }) => {
     if (g.build) replay(g.build, g.actions, '');
   };
   const [champLoading, setChampLoading] = useState(false);
-  const watchChampion = () => {
+  const watchCastle = (name?: string) => {
     if (!online || champLoading) return;
     setChampLoading(true);
     void online
-      .champion()
+      .castle(name)
       .then((c) => {
         const build = c ? unpackBuild(c.build) : null;
         if (c && build) replay(build, c.actions, c.name);
@@ -908,8 +917,14 @@ export const Toy = ({ online }: { online?: Online }) => {
       .then(() => setShared(true))
       .finally(() => setShareBusy(false));
   };
+  const timeOf = (s: { ticks: number; survived: boolean }): string =>
+    s.survived ? 'Tideproof!' : `${seconds(s.ticks)} s`;
   const rankLine = (m: Mine, total: number): string =>
     `#${m.rank} of ${total} today${m.streak > 1 ? ` · 🔥 ${m.streak}-day streak` : ''}`;
+  const triesLine =
+    triesLeft > 0
+      ? `${triesLeft} scored ${triesLeft === 1 ? 'try' : 'tries'} left`
+      : `New tide at ${nextTide}`;
   const status = ((): string | null => {
     if (!online) return null;
     if (!online.today.username)
@@ -917,18 +932,22 @@ export const Toy = ({ online }: { online?: Online }) => {
     if (ui.scoredRun) {
       if (scoring.state === 'sending') return 'Saving your score…';
       if (scoring.state === 'error') return scoring.message;
-      if (scoring.state === 'done') return rankLine(scoring.me, scoring.total);
+      if (scoring.state === 'done')
+        return `${scoring.best ? '⭐ New best! ' : `Best today ${timeOf(scoring.me)} · `}${rankLine(scoring.me, scoring.total)} · ${triesLine}`;
     }
     return mine
-      ? `Practice. Today's score: ${seconds(mine.ticks)} s, ${rankLine(mine, board.total)}`
+      ? `Practice · best today ${timeOf(mine)} · ${rankLine(mine, board.total)} · ${triesLine}`
       : null;
   })();
   const showChampion =
     !!online && board.top.length > 0 && board.top[0]?.name !== mine?.name;
   const showShare = !!online && !!mine && !shared;
   const badge = online
-    ? `Day ${online.today.number} · ${online.today.name} · ${scoring.state === 'ready' ? 'scored try' : 'practice'}`
+    ? `Day ${online.today.number} · ${online.today.name} · ${canScore ? triesLine : 'practice'}`
     : null;
+  // today's best three, plus the player's own row when they're further down
+  const rows = board.top.slice(0, 3).map((r, i) => ({ ...r, rank: i + 1 }));
+  if (mine && !rows.some((r) => r.name === mine.name)) rows.push(mine);
   const fastButton: {
     label: string;
     disabled: boolean;
@@ -996,22 +1015,30 @@ export const Toy = ({ online }: { online?: Online }) => {
                 ? `${seconds(goal.ticks - ui.ticks)} s from ${goal.label}`
                 : null
             }
-            againLabel={online && mine ? 'Practice: retry' : 'Tweak & retry'}
+            againLabel={
+              !online
+                ? 'Tweak & retry'
+                : canScore
+                  ? `Tweak & retry (${triesLeft} left)`
+                  : 'Practice: retry'
+            }
             onAgain={retry}
             onWatch={watchAgain}
             onNew={buildAgain}
             status={status}
-            board={board.top.slice(0, 3).map((r) => ({
+            board={rows.map((r) => ({
               name: r.name,
-              time: r.survived ? 'Tideproof!' : `${seconds(r.ticks)} s`,
+              rank: r.rank,
+              time: timeOf(r),
               me: r.name === mine?.name,
             }))}
+            onRow={(name) => watchCastle(name)}
             extras={[
               ...(showChampion
                 ? [
                     {
                       label: '👑 Watch champion',
-                      onClick: watchChampion,
+                      onClick: () => watchCastle(),
                       busy: champLoading,
                     },
                   ]

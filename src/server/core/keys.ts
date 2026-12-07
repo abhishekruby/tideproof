@@ -25,12 +25,20 @@ export const splitScore = (score: number): Omit<Score, 'name'> => {
   return { ticks, survived: ticks >= TIDE_TICKS };
 };
 
-export const champion = async (day: string): Promise<ChampionResponse> => {
-  const [best] = await redis.zRange(scoresKey(day), 0, 0, {
+// A player's best castle today, or the champion's when no name is given.
+export const castleOf = async (
+  day: string,
+  who?: string
+): Promise<ChampionResponse> => {
+  const [top] = await redis.zRange(scoresKey(day), 0, 0, {
     by: 'rank',
     reverse: true,
   });
-  if (!best) return null;
+  const name = who ?? top?.member;
+  if (!name) return null;
+  const score = await redis.zScore(scoresKey(day), name);
+  if (score === undefined) return null;
+  const best = { member: name, score };
   const raw = await redis.get(castleKey(day, best.member));
   if (!raw) return null;
   const saved: unknown = JSON.parse(raw);

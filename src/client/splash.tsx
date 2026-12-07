@@ -172,7 +172,11 @@ export const Splash = () => {
           onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
           className="font-display min-h-[52px] w-full rounded-full bg-gradient-to-b from-[#EE6A3E] to-[#E4572E] text-[19px] font-bold tracking-wide text-[#FFF8EC] shadow-[0_10px_22px_-8px_rgba(228,87,46,0.7)] ring-1 ring-white/25 ring-inset active:scale-[0.98]"
         >
-          {played ? 'Practice & watch the champion' : 'Build your castle'}
+          {!played
+            ? 'Build your castle'
+            : t && t.triesLeft > 0
+              ? `Beat your best · ${t.triesLeft} ${t.triesLeft === 1 ? 'try' : 'tries'} left`
+              : 'Practice & watch the champion'}
         </button>
       </footer>
     </div>

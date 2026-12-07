@@ -10,7 +10,8 @@ export type ResultSheetProps = {
   onWatch: () => void;
   onNew: () => void; // start over on a clean beach
   status?: string | null; // "#4 of 31 today · 3-day streak"
-  board?: { name: string; time: string; me: boolean }[]; // today's best
+  board?: { name: string; rank: number; time: string; me: boolean }[]; // today's best
+  onRow?: (name: string) => void; // watch that castle's tide
   extras?: { label: string; onClick: () => void; busy?: boolean }[];
 };
 
@@ -173,6 +174,7 @@ export const ResultSheet = ({
   onNew,
   status = null,
   board = [],
+  onRow,
   extras = [],
 }: ResultSheetProps) => {
   return (
@@ -217,18 +219,26 @@ export const ResultSheet = ({
 
       {board.length > 0 && (
         <ol
-          aria-label="Today's best castles"
+          aria-label="Today's best castles. Tap one to watch its tide."
           className="mt-2 space-y-0.5 text-[13px]"
         >
-          {board.map((row, i) => (
-            <li
-              key={row.name}
-              className={`flex items-center justify-between rounded-lg px-2 py-0.5 ${row.me ? 'bg-[#E8C27A]/35 font-bold' : ''}`}
-            >
-              <span className="truncate">
-                {i === 0 ? '👑' : `${i + 1}.`} u/{row.name}
-              </span>
-              <span className="tabular-nums">{row.time}</span>
+          {board.map((row) => (
+            <li key={row.name}>
+              <button
+                type="button"
+                onClick={() => onRow?.(row.name)}
+                className={`flex min-h-[30px] w-full items-center justify-between gap-2 rounded-lg px-2 text-left hover:bg-[#3E8FB0]/10 active:bg-[#3E8FB0]/16 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none ${row.me ? 'bg-[#E8C27A]/35 font-bold' : ''}`}
+              >
+                <span className="truncate">
+                  {row.rank === 1 ? '👑' : `${row.rank}.`} u/{row.name}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                  {row.time}
+                  <span aria-hidden="true" className="text-[#286680]">
+                    ▶
+                  </span>
+                </span>
+              </button>
             </li>
           ))}
         </ol>
