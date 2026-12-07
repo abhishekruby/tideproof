@@ -357,8 +357,9 @@ export const Toy = ({ online }: { online?: Online }) => {
     } catch (e) {
       // no WebGL: say so in place of the beach instead of failing silently
       if (errorRef.current) {
+        console.error(e);
         errorRef.current.textContent =
-          e instanceof Error ? e.message : 'This device cannot draw the beach.';
+          "This browser can't draw the 3D beach. Try the Reddit app, or turn on hardware acceleration.";
         errorRef.current.hidden = false;
       }
       return;
