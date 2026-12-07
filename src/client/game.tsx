@@ -38,7 +38,10 @@ const online = (today: TodayResponse): Online => ({
       build: packBuild(build),
       actions,
     } satisfies CastleRequest),
-  champion: () => call<ChampionResponse>('/api/champion'),
+  castle: (name) =>
+    call<ChampionResponse>(
+      name ? `/api/castle/${encodeURIComponent(name)}` : '/api/castle'
+    ),
   share: async () => {
     const r = await call<ShareResponse>('/api/share', {});
     showToast(r.message);

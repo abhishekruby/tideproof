@@ -7,10 +7,23 @@ import type { Conditions } from './sim/tide.ts';
 // King Tide. Each knob stays close to the hand-tuned sample day, so every day is solvable
 // (pinned by day.test.ts) without a calibration bot.
 
+// The day's light and weather (looks only, never the sim): rougher seas get darker skies.
+export type Sky = 'sunny' | 'golden' | 'overcast' | 'storm';
+const SKIES: Sky[] = [
+  'sunny',
+  'sunny',
+  'golden',
+  'golden',
+  'overcast',
+  'overcast',
+  'storm',
+];
+
 export type Day = {
   key: string; // YYYY-MM-DD, UTC
   number: number; // Day 1 = launch day
   name: string; // "Choppy Waters"
+  sky: Sky;
   conditions: Conditions;
 };
 
@@ -42,6 +55,7 @@ export const dayFor = (key: string): Day => {
     key,
     number: Math.max(1, Math.floor((ms - LAUNCH) / DAY_MS) + 1),
     name: names[pick(names.length)] ?? 'King Tide',
+    sky: SKIES[week] ?? 'sunny',
     conditions: {
       seed,
       startLevel: 7 * UNIT,
