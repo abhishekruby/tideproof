@@ -9,6 +9,9 @@ export type ResultSheetProps = {
   onAgain: () => void;
   onWatch: () => void;
   onNew: () => void; // start over on a clean beach
+  status?: string | null; // "#4 of 31 today · 3-day streak"
+  board?: { name: string; time: string; me: boolean }[]; // today's best
+  extras?: { label: string; onClick: () => void; busy?: boolean }[];
 };
 
 type Medal = 'bronze' | 'silver' | 'gold';
@@ -168,6 +171,9 @@ export const ResultSheet = ({
   onAgain,
   onWatch,
   onNew,
+  status = null,
+  board = [],
+  extras = [],
 }: ResultSheetProps) => {
   return (
     <section
@@ -203,6 +209,31 @@ export const ResultSheet = ({
         </div>
       </div>
 
+      {status && (
+        <p className="font-display mt-3 rounded-2xl bg-[#3E8FB0]/12 px-3 py-2 text-center text-[14px] font-semibold text-[#286680]">
+          {status}
+        </p>
+      )}
+
+      {board.length > 0 && (
+        <ol
+          aria-label="Today's best castles"
+          className="mt-2 space-y-0.5 text-[13px]"
+        >
+          {board.map((row, i) => (
+            <li
+              key={row.name}
+              className={`flex items-center justify-between rounded-lg px-2 py-0.5 ${row.me ? 'bg-[#E8C27A]/35 font-bold' : ''}`}
+            >
+              <span className="truncate">
+                {i === 0 ? '👑' : `${i + 1}.`} u/{row.name}
+              </span>
+              <span className="tabular-nums">{row.time}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
       <div className="mt-4 flex items-center gap-2.5">
         <button
           type="button"
@@ -219,6 +250,21 @@ export const ResultSheet = ({
           Watch again
         </button>
       </div>
+      {extras.length > 0 && (
+        <div className="mt-2 flex items-center gap-2.5">
+          {extras.map((x) => (
+            <button
+              key={x.label}
+              type="button"
+              onClick={x.onClick}
+              disabled={x.busy}
+              className="font-display min-h-[44px] flex-1 rounded-full border border-[#3E8FB0]/30 bg-[#3E8FB0]/10 px-3 text-[14px] font-semibold text-[#286680] transition-colors duration-150 hover:bg-[#3E8FB0]/18 active:scale-[0.98] disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#3E8FB0] focus-visible:outline-none"
+            >
+              {x.busy ? '…' : x.label}
+            </button>
+          ))}
+        </div>
+      )}
       <button
         type="button"
         onClick={onNew}

@@ -1,78 +1,77 @@
-import './index.css';
-
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { navigateTo } from '@devvit/web/client';
-import { useCounter } from './hooks/useCounter';
+import { showToast } from '@devvit/web/client';
+import type {
+  CastleRequest,
+  CastleResponse,
+  ChampionResponse,
+  ErrorResponse,
+  ShareResponse,
+  TodayResponse,
+} from '../shared/api';
+import { packBuild } from '../shared/codec';
+import { setConditions, Toy, type Online } from './toy';
 
-export const App = () => {
-  const { count, username, loading, increment, decrement } = useCounter();
+// The expanded post: load today's tide from the server, then play it.
+
+const call = async <T,>(path: string, body?: unknown): Promise<T> => {
+  const res = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err: Partial<ErrorResponse> | null = await res
+      .json()
+      .catch(() => null);
+    throw new Error(err?.error ?? `Request failed (${res.status})`);
+  }
+  const data: T = await res.json();
+  return data;
+};
+
+const online = (today: TodayResponse): Online => ({
+  today,
+  submit: (build, actions) =>
+    call<CastleResponse>('/api/castle', {
+      day: today.day,
+      build: packBuild(build),
+      actions,
+    } satisfies CastleRequest),
+  champion: () => call<ChampionResponse>('/api/champion'),
+  share: async () => {
+    const r = await call<ShareResponse>('/api/share', {});
+    showToast(r.message);
+  },
+});
+
+const Game = () => {
+  const [today, setToday] = useState<TodayResponse | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    call<TodayResponse>('/api/today').then(
+      (t) => {
+        setConditions(t.conditions);
+        setToday(t);
+      },
+      () =>
+        setError('The tide is out. Check your connection and reopen the post.')
+    );
+  }, []);
+  if (today) return <Toy online={online(today)} />;
   return (
-    <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
-      <img
-        className="object-contain w-1/2 max-w-[250px] mx-auto"
-        src="/snoo.png"
-        alt="Snoo"
-      />
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-gray-100">
-          {username ? `Hey ${username} 👋` : ''}
-        </h1>
-        <p className="text-base text-center text-gray-600 dark:text-gray-300">
-          Edit{' '}
-          <span className="bg-[#e5ebee] dark:bg-gray-700 px-1 py-0.5 rounded">
-            src/client/game.tsx
-          </span>{' '}
-          to get started.
-        </p>
-      </div>
-      <div className="flex items-center justify-center mt-5">
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={decrement}
-          disabled={loading}
-        >
-          -
-        </button>
-        <span className="text-[1.8em] font-medium mx-5 min-w-[50px] text-center leading-none text-gray-900 dark:text-white">
-          {loading ? '...' : count}
-        </span>
-        <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={increment}
-          disabled={loading}
-        >
-          +
-        </button>
-      </div>
-      <footer className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 text-[0.8em] text-gray-600 dark:text-gray-400">
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://developers.reddit.com/docs')}
-        >
-          Docs
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://www.reddit.com/r/Devvit')}
-        >
-          r/Devvit
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://discord.com/invite/R7yu2wh9Qz')}
-        >
-          Discord
-        </button>
-      </footer>
+    <div className="flex h-dvh w-full items-center justify-center bg-gradient-to-b from-[#9ED3E6] via-[#F3E2C4] to-[#E8C27A] p-6 text-center text-[#3A2A1F]">
+      <p className="font-display text-xl font-bold">
+        {error || 'The tide is coming in…'}
+      </p>
     </div>
   );
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+const root = document.getElementById('root');
+if (root)
+  createRoot(root).render(
+    <StrictMode>
+      <Game />
+    </StrictMode>
+  );

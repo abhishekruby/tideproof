@@ -149,3 +149,17 @@ export const runTide = (
     sandLeft: sandUsed(r.world.sand),
   };
 };
+
+// Sand a build costs, counted the way createRun reads it (negative sand and raised beach ignored),
+// so the server can refuse a castle bigger than the day's bucket.
+export const buildCost = (b: Build): number => {
+  let n = 0;
+  for (let i = 0; i < N; i++) {
+    const g = groundAt(i % X);
+    n +=
+      Math.max(0, b.sand[i] ?? 0) +
+      Math.min(g, Math.max(0, b.ground[i] ?? 0)) -
+      g;
+  }
+  return Math.max(0, n);
+};
