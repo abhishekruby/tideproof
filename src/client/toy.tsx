@@ -121,6 +121,7 @@ type Game = {
   scored: boolean; // this tide is today's scored one
   scoredRun: Run | null; // the run that was sent for scoring
   watching: string; // replaying someone else's castle: their name
+  coach: boolean; // first visit: show where to tap and number the steps
 };
 type Ui = {
   phase: Phase;
@@ -138,7 +139,8 @@ type Ui = {
   aboveTide: boolean; // some of the castle stands above the high-tide line
   notice: string;
   watching: string;
-  scoredRun: boolean; // the run on screen is today's scored one
+  scoredRun: boolean;
+  coach: boolean; // the run on screen is today's scored one
 };
 type MedalInfo = {
   ticks: number;
@@ -171,6 +173,24 @@ const BUILD_TOOLS: { id: Tool; label: string }[] = [
 ];
 const DEFEND_TOOLS = BUILD_TOOLS.filter((t) => t.id !== 'flag');
 
+// The coach shows once per device, until the player's first tide. Storage can be blocked inside
+// the Reddit iframe; then the coach simply shows again next time.
+const COACH_KEY = 'tideproof:coached';
+const coachDone = (): boolean => {
+  try {
+    return localStorage.getItem(COACH_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const markCoached = (): void => {
+  try {
+    localStorage.setItem(COACH_KEY, '1');
+  } catch {
+    // blocked: nothing to remember
+  }
+};
+
 const freshGame = (): Game => ({
   phase: 'build',
   world: createBeach(C.startLevel),
@@ -187,6 +207,7 @@ const freshGame = (): Game => ({
   scored: false,
   scoredRun: null,
   watching: '',
+  coach: !coachDone(),
 });
 
 const sandLeft = (g: Game): number =>
@@ -215,6 +236,7 @@ const uiOf = (g: Game): Ui => ({
   notice: performance.now() < g.noticeUntil ? g.notice : '',
   watching: g.watching,
   scoredRun: g.run !== null && g.run === g.scoredRun,
+  coach: g.coach,
 });
 
 const INITIAL_UI: Ui = {
@@ -234,6 +256,7 @@ const INITIAL_UI: Ui = {
   notice: '',
   watching: '',
   scoredRun: false,
+  coach: false,
 };
 
 const seconds = (ticks: number): string => (ticks / TPS).toFixed(1);
@@ -253,6 +276,14 @@ const hintFor = (ui: Ui): string => {
       : 'Defend! Tap walls to patch them';
   }
   if (ui.phase !== 'build') return '';
+  if (ui.coach) {
+    if (!ui.built) return '1 of 3 · Tap the glowing ring to set a tower';
+    if (!ui.aboveTide)
+      return '2 of 3 · Build taller than the blue mark on the post';
+    // one lone tower always falls (day.test.ts): push for a wall before the tide
+    if (ui.sand > 0.5) return '2 of 3 · Tap beside it to make a thick wall';
+    return '3 of 3 · Keep some sand, then bring the tide!';
+  }
   if (!ui.built) return 'Keep Pip dry! Tap the sand to build';
   if (!ui.aboveTide) return 'Build taller than the blue mark on the post';
   if (empty) return 'Out of sand. Bring the tide!';
@@ -309,6 +340,7 @@ export const Toy = ({ online }: { online?: Online }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
   const beachRef = useRef<Beach3D | null>(null);
   const game = useRef<Game>(freshGame());
   const [ui, setUi] = useState<Ui>(INITIAL_UI);
@@ -359,6 +391,7 @@ export const Toy = ({ online }: { online?: Online }) => {
   useEffect(() => {
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
+    const ghost = ghostRef.current;
     if (!canvas || !overlay) return;
     let beach: ReturnType<typeof createBeach3D>;
     try {
@@ -797,6 +830,24 @@ export const Toy = ({ online }: { online?: Online }) => {
           ((live ? live.ticks : buildTick) + (live && live.over ? 0 : frac)) /
           C.period,
       });
+      // first visit: a glowing ring where Pip stands, so the first tap lands somewhere good
+      if (ghost) {
+        const show =
+          g.coach &&
+          g.phase === 'build' &&
+          preview >= 0 &&
+          sandSpent(g.world) === 0;
+        ghost.hidden = !show;
+        if (show) {
+          const [gx, gy] = beach.project(
+            preview % X,
+            ((g.world.ground[preview] ?? 0) + (g.world.sand[preview] ?? 0)) /
+              UNIT,
+            Math.floor(preview / X)
+          );
+          ghost.style.transform = `translate(${gx}px, ${gy}px) translate(-50%, -50%) scaleY(0.55)`;
+        }
+      }
       fx.draw((x, y) => [x * PX, y * PX], PX);
       // the HUD's numbers move every frame; React only needs them a few times a second
       if (now - uiClock > 100) {
@@ -836,6 +887,10 @@ export const Toy = ({ online }: { online?: Online }) => {
     // no spot chosen: Pip goes where they've been standing
     if (g.world.flag < 0) g.world.flag = pipSpot(g.world);
     if (g.world.flag < 0) return; // nowhere dry and flat at all: don't start a lost run
+    if (g.coach) {
+      g.coach = false;
+      markCoached();
+    }
     g.build = buildOf(g.world);
     g.actions = [];
     g.run = createRun(g.build, C, g.actions); // the run reads the log as it grows
@@ -977,6 +1032,15 @@ export const Toy = ({ online }: { online?: Online }) => {
         ref={overlayRef}
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
+      <div
+        ref={ghostRef}
+        hidden
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0"
+      >
+        <span className="absolute inset-0 animate-ping rounded-full border-4 border-white/80 motion-reduce:animate-none" />
+        <span className="block h-20 w-20 rounded-full border-4 border-white bg-white/25 shadow-[0_0_24px_rgba(255,255,255,0.9)]" />
+      </div>
       <p
         ref={errorRef}
         hidden
