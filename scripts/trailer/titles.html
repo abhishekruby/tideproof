@@ -1,0 +1,123 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: Fredoka; src: url('out/fredoka-latin.woff2') format('woff2'); font-weight: 300 700; }
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: transparent; }
+  body { font-family: Fredoka, 'Noto Sans', sans-serif; color: #fff; }
+  .el { position: absolute; opacity: 0; will-change: transform, opacity; }
+  .shadow { text-shadow: 0 3px 14px rgba(20, 40, 55, .55), 0 1px 3px rgba(20, 40, 55, .5); }
+  .cap { left: 64px; font-weight: 600; font-size: 40px; line-height: 1.1; max-width: 430px; }
+  .cap small { display: block; font-size: 22px; font-weight: 500; opacity: .9; margin-top: 6px; }
+  .bar { left: 0; width: 1280px; height: 74px; background: #000; opacity: 1; }
+  .pill { display: inline-block; border-radius: 999px; padding: 6px 16px; font-weight: 600; }
+  #flash, #dim, #black { left: 0; top: 0; width: 1280px; height: 720px; }
+  #flash { background: #fff; }
+  #dim { background: radial-gradient(ellipse at 50% 45%, rgba(18, 30, 40, .35), rgba(10, 18, 26, .8)); }
+  #black { background: #000; }
+  .card { width: 520px; left: 640px; top: 210px; background: #fff; color: #1c1c1c; border-radius: 18px; padding: 18px 22px; font-family: 'Noto Sans', sans-serif; box-shadow: 0 24px 60px rgba(0, 0, 0, .35); }
+  .card .who { display: flex; align-items: center; gap: 10px; font-size: 15px; color: #576f76; }
+  .card .av { width: 34px; height: 34px; border-radius: 50%; background: #E4572E; color: #fff; display: grid; place-items: center; font-family: Fredoka; font-weight: 700; }
+  .card .who b { color: #1c1c1c; }
+  .card p { margin: 12px 0 0; font-size: 19px; line-height: 1.45; }
+  .card .strip { font-size: 26px; letter-spacing: 1px; }
+  .card .acts { margin-top: 14px; display: flex; gap: 18px; color: #576f76; font-size: 15px; font-weight: 600; }
+  .dayname { left: 64px; top: 520px; }
+  .dayname .d { font-size: 22px; letter-spacing: 3px; font-weight: 600; opacity: .95; }
+  .dayname .n { font-size: 68px; font-weight: 700; line-height: 1; margin-top: 4px; }
+  .chip { font-size: 18px; background: rgba(255, 248, 236, .92); color: #3A2A1F; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <!-- hook -->
+  <div class="el bar" id="barT" style="top:0"></div>
+  <div class="el bar" id="barB" style="bottom:0"></div>
+  <div class="el shadow" id="h1" style="left:0;width:1280px;text-align:center;top:250px;font-size:64px;font-weight:600">One bucket of sand.</div>
+  <div class="el shadow" id="h2" style="left:0;width:1280px;text-align:center;top:330px;font-size:64px;font-weight:600">One tide.</div>
+  <div class="el shadow" id="h3" style="left:0;width:1280px;text-align:center;top:232px;font-size:40px;font-weight:500">Is your castle</div>
+  <div class="el shadow" id="h4" style="left:0;width:1280px;text-align:center;top:280px;font-size:132px;font-weight:700;letter-spacing:2px">TIDEPROOF?</div>
+  <div class="el" id="flash"></div>
+
+  <!-- captions over gameplay (the left side is free of game UI) -->
+  <div class="el cap shadow" id="c1" style="top:300px">Same beach.<br />Same sand.<br />Everyone.<small>A new daily post on Reddit</small></div>
+  <div class="el cap shadow" id="c2" style="top:320px">Slam down towers</div>
+  <div class="el cap shadow" id="c3" style="top:320px">Put Pip on top</div>
+  <div class="el cap shadow" id="c4" style="top:320px">Then the tide<br />rolls in</div>
+  <div class="el cap shadow" id="c5" style="top:310px">Every grain<br />is simulated</div>
+  <div class="el cap shadow" id="c6" style="top:310px">Patch the breaches<small>Pour sand while the waves hit</small></div>
+  <div class="el cap shadow" id="c7" style="top:310px">Score = how long<br />Pip stays dry</div>
+  <div class="el cap shadow" id="c8" style="top:310px">3 tries a day.<br />Your best counts.</div>
+  <div class="el cap shadow" id="c9" style="top:310px">Watch any castle<small>Tap a name on the board</small></div>
+
+  <!-- share card -->
+  <div class="el cap shadow" id="c10" style="top:300px">Share your tide<small>A spoiler-free strip in the comments</small></div>
+  <div class="el card" id="card">
+    <div class="who"><div class="av">P</div><b>u/abhishekruby</b> · just now</div>
+    <p>Tideproof Day 3 · Restless Sea<br /><span class="strip">🏰🏰🏰🏰🏰🏰🏰🏰🏰🏰🚩</span><br /><b>30.0 s</b> 🥇 TIDEPROOF! · #1 of 24 today</p>
+    <div class="acts"><span>⬆ 42 ⬇</span><span>💬 Reply</span><span>↗ Share</span></div>
+  </div>
+
+  <!-- daily -->
+  <div class="el cap shadow" id="dTitle" style="top:64px;font-size:34px;max-width:700px">A new tide every day</div>
+  <div class="el dayname shadow" id="dWed"><div class="d">WEDNESDAY · GOLDEN HOUR</div><div class="n">Restless Sea</div><div class="pill chip">🌊 Rough waves · ⚠️ rogue wave at 0:17</div></div>
+  <div class="el dayname shadow" id="dMon"><div class="d">MONDAY · SUNNY</div><div class="n">Glassy Morning</div><div class="pill chip">🌊 Gentle waves · ☀️ no rogue wave</div></div>
+  <div class="el dayname shadow" id="dFri"><div class="d">FRIDAY · OVERCAST</div><div class="n">Spring Surge</div><div class="pill chip">🌊 Big waves · higher tide</div></div>
+  <div class="el dayname shadow" id="dSun"><div class="d">SUNDAY · STORM</div><div class="n">👑 King Tide</div><div class="pill chip">🌊 Huge waves · the highest tide</div></div>
+
+  <!-- end card -->
+  <div class="el" id="dim"></div>
+  <div class="el shadow" id="logo" style="left:0;width:1280px;text-align:center;top:170px;font-size:150px;font-weight:700;letter-spacing:1px">Tideproof</div>
+  <div class="el shadow" id="tag" style="left:0;width:1280px;text-align:center;top:345px;font-size:36px;font-weight:500">One bucket of sand. One tide.</div>
+  <div class="el" id="cta" style="left:0;width:1280px;text-align:center;top:420px"><span class="pill" style="background:linear-gradient(#EE6A3E,#E4572E);font-size:34px;padding:12px 30px;box-shadow:0 12px 30px rgba(228,87,46,.45)">Play daily on r/TideproofGame</span></div>
+  <div class="el shadow" id="small" style="left:0;width:1280px;text-align:center;top:520px;font-size:22px;font-weight:500;opacity:.9">A Devvit game for Reddit · a new tide every day at 00:00 UTC</div>
+  <div class="el" id="black"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const back = (x) => { x = clamp(x); const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  // show an element from a to b: fade + rise in, fade out
+  const show = (id, t, a, b, o = {}) => {
+    const el = $(id); const fin = o.fin ?? 0.35, fout = o.fout ?? 0.3, rise = o.rise ?? 24;
+    if (t < a || t > b) { el.style.opacity = 0; return; }
+    const k = ease((t - a) / fin), q = clamp((b - t) / fout);
+    const s = o.pop ? 0.6 + 0.4 * back((t - a) / (o.pop)) : 1;
+    el.style.opacity = String(Math.min(k, q) * (o.max ?? 1));
+    el.style.transform = `translateY(${(1 - k) * rise}px) scale(${s})`;
+  };
+  const level = (id, t, a, b, peak, fin, fout) => {
+    const el = $(id);
+    const v = t < a || t > b ? 0 : Math.min(clamp((t - a) / fin), clamp((b - t) / fout));
+    el.style.opacity = String(v * peak); el.style.transform = 'none';
+  };
+  window.render = (t) => {
+    // hook: letterbox, three lines, the big question, a white flash into the game
+    level('barT', t, -1, 6.0, 1, 0.01, 0.25); level('barB', t, -1, 6.0, 1, 0.01, 0.25);
+    show('h1', t, 0.35, 3.0); show('h2', t, 1.75, 3.0);
+    show('h3', t, 3.0, 5.85, { rise: 14 }); show('h4', t, 3.45, 5.85, { pop: 0.45, rise: 0 });
+    level('flash', t, 5.8, 6.35, 0.9, 0.18, 0.37);
+    // build
+    show('c1', t, 6.4, 9.6); show('c2', t, 9.8, 12.0); show('c3', t, 12.2, 15.0);
+    // tide
+    show('c4', t, 15.25, 18.0); show('c5', t, 18.2, 20.8); show('c6', t, 21.0, 24.0);
+    // result
+    show('c7', t, 24.3, 27.0); show('c8', t, 27.2, 29.8);
+    // community
+    show('c9', t, 30.0, 33.8);
+    show('c10', t, 34.0, 36.5); show('card', t, 34.2, 36.5, { rise: 60, fin: 0.5 });
+    // daily
+    show('dTitle', t, 36.6, 42.9);
+    show('dWed', t, 36.6, 38.0, { fout: 0.12 }); show('dMon', t, 38.05, 39.6, { fout: 0.12 });
+    show('dFri', t, 39.65, 40.9, { fout: 0.12 }); show('dSun', t, 40.95, 42.95, { fout: 0.12 });
+    // end card
+    level('dim', t, 42.95, 60, 1, 0.8, 1);
+    show('logo', t, 43.4, 60, { pop: 0.5, rise: 0 }); show('tag', t, 44.2, 60);
+    show('cta', t, 44.8, 60, { pop: 0.4, rise: 0 }); show('small', t, 45.6, 60);
+    level('black', t, 48.3, 60, 1, 0.7, 1);
+  };
+  render(0);
+</script>
+</body>
+</html>
