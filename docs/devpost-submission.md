@@ -1,5 +1,7 @@
 # Devpost submission: copy and paste
 
+**Submitted 2026-12-08:** https://devpost.com/software/tideproof-lnt6h0 (editable until the deadline). Feedback survey submitted the same day.
+
 Fill each Devpost field with the matching section below. Anything in [brackets] you check or fill yourself.
 
 ---
@@ -72,7 +74,7 @@ devvit, reddit, typescript, react, three.js, tailwindcss, vite, hono, redis, web
 - Source code: https://github.com/abhishekruby/tideproof
 
 ## Video (optional, under 1 minute)
-[paste the YouTube link here]
+https://youtu.be/fEeHG_oK6dI (public)
 
 File to upload: `scripts/trailer/out/tideproof-trailer.mp4` (49 s, 1080p). Rebuild it with `scripts/trailer/edit.sh`.
 YouTube title: **Tideproof: one bucket of sand, one tide (Reddit Game of the Day trailer)**. Set visibility to Unlisted or Public; a Private video won't play for the judges.
