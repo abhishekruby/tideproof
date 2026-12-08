@@ -72,7 +72,10 @@ devvit, reddit, typescript, react, three.js, tailwindcss, vite, hono, redis, web
 - Source code: https://github.com/abhishekruby/tideproof
 
 ## Video (optional, under 1 minute)
-[YouTube link if you record one: build → tide → result → watch a castle → share, on a phone]
+[paste the YouTube link here]
+
+File to upload: `scripts/trailer/out/tideproof-trailer.mp4` (49 s, 1080p). Rebuild it with `scripts/trailer/edit.sh`.
+YouTube title: **Tideproof: one bucket of sand, one tide (Reddit Game of the Day trailer)**. Set visibility to Unlisted or Public; a Private video won't play for the judges.
 
 ---
 
