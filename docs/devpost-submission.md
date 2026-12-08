@@ -69,7 +69,7 @@ devvit, reddit, typescript, react, three.js, tailwindcss, vite, hono, redis, web
 - App listing: https://developers.reddit.com/apps/tideproof
 - Demo subreddit: https://www.reddit.com/r/TideproofGame/
 - Demo post: [paste the link to today's "🏖️ Tideproof Day N" post]
-- Source code: [GitHub repo link; it must be **public** for judges to open it]
+- Source code: https://github.com/abhishekruby/tideproof
 
 ## Video (optional, under 1 minute)
 [YouTube link if you record one: build → tide → result → watch a castle → share, on a phone]
