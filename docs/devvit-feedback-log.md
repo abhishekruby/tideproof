@@ -11,6 +11,8 @@ For the Feedback Award survey (5 × $200). Log issues *when they happen*: what y
 - 2026-12-07: **Client source maps are uploaded by default.** They were 5 MB of a 6.5 MB upload, which made the timeout above much more likely. Suggestion: don't upload `*.map` WebView assets, or make that opt-in.
 - 2026-12-07: **The "app doesn't exist yet" error after `devvit init`.** A project made from the template already has `devvit.json`, so `devvit init` says "already initialized", but playtest says the app doesn't exist. Only `devvit init --force` (which sounds destructive) registers the name. Suggestion: have playtest offer to register the app.
 
+- 2026-12-08: **The app's own account (u/tideproof) shows "Account suspended".** Seen on the Day 2 post in r/tideproof_dev, which the scheduler created as the app; the post needed a mod approval. The developer gets no notice and has no way to appeal for an app account, and a suspended app account may stop the daily scheduler post on the day judging starts. Suggestions: exempt app accounts from automated spam suspension (or notify the developer), and document how to appeal for one.
+
 ## Helped others (Devvit Helpers prize)
 | Date | Where | Question | Link |
 |---|---|---|---|
